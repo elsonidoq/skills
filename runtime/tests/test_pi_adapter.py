@@ -130,8 +130,10 @@ class SDKTransportTests(ProjectTest):
             self.assertTrue(Path(waiting.session['file']).is_file())
             self.assertFalse((self.project/'steering-owned.txt').exists())
             self.assertFalse((self.project/'premature.txt').exists())
-            self.assertFalse(any(event.get('event') == 'tool_execution_start' and event.get('tool') == 'write'
-                                 for event in events))
+            # Pi 1.7 records never-started batch calls as "Operation aborted" errors
+            # (start+end events, no execution); only a successful write is an effect.
+            self.assertFalse(any(event.get('event') == 'tool_execution_end' and event.get('tool') == 'write'
+                                 and not event.get('isError') for event in events))
             reopened = PiAdapter(self.project, adapter.executor)
             claims = []
             result = reopened.prompt('actual consent', saved_session=waiting.session, pause_questions=True,
