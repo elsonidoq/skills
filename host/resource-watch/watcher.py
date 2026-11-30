@@ -1,10 +1,18 @@
-"""Host resource watcher: sampler and selection core (see DESIGN.md).
+"""Host resource watcher (see DESIGN.md).
 
-Pure functions only: no signals, no paseo calls, no actions. /proc and the
-filesystem root are injectable so tests can use fixture trees.
+Sampler and selection core are pure functions; `Watcher` adds actions (paseo
+notifications, SIGSTOP/SIGCONT with a persisted ledger, disk notify-only) and
+the main loop. /proc, paseo executable, signal sender, clock and sleep are
+injectable so tests use fixtures and fakes.
 """
+import argparse
 import json
 import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -353,3 +361,388 @@ def select_candidates(trees, mem_total, history=None, exclude=()):
 def select_candidate(trees, mem_total, history=None, exclude=()):
     cands = select_candidates(trees, mem_total, history, exclude)
     return cands[0] if cands else None
+
+
+# ---- Actions and state -----------------------------------------------------
+PAUSE_MAX_SECONDS = 300          # maximum SIGSTOP duration
+NOTIFY_COOLDOWN_SECONDS = 600    # backstop between warning-to-warning messages
+DISK_INTERVAL_SECONDS = 600
+DISK_GROWTH_BYTES = 500 * MB     # growth between snapshots that counts as "clearly grew"
+PASEO_LS_TTL_SECONDS = 60
+PASEO_TIMEOUT_SECONDS = 30
+DEFAULT_STATE_DIR = "~/.local/state/resource-watch"
+
+SUGGESTION = ("Suggestion: run fewer parallel jobs, stop dev servers and headless "
+              "browsers you do not need, and run smaller test subsets.")
+
+
+def dir_size(path):
+    total = 0
+    for base, _dirs, files in os.walk(path, onerror=lambda e: None):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(base, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def _fmt_age(seconds):
+    seconds = int(seconds)
+    return f"{seconds // 3600}h{seconds % 3600 // 60:02d}m" if seconds >= 3600 else f"{seconds // 60}m{seconds % 60:02d}s"
+
+
+class Watcher:
+    def __init__(self, state_dir, paseo="paseo", send_signal=os.kill, clock=time.time,
+                 sleep=time.sleep, dry_run=False, proc_root="/proc", disk_path="/",
+                 worktrees_dir="~/.paseo/worktrees", cache_dirs=("~/.cache", "~/.npm"),
+                 home=None, err=None, interval=60.0):
+        self.state_dir = os.path.expanduser(state_dir)
+        self.paseo, self.send_signal, self.clock, self.sleep = paseo, send_signal, clock, sleep
+        self.dry_run, self.proc_root, self.disk_path = dry_run, proc_root, disk_path
+        self.home = home or os.path.expanduser("~")
+        self.worktrees_dir = worktrees_dir.replace("~", self.home, 1)
+        self.cache_dirs = [d.replace("~", self.home, 1) for d in cache_dirs]
+        self.err = err if err is not None else sys.stderr
+        self.interval = interval
+        os.makedirs(self.state_dir, exist_ok=True)
+        self.log_path = os.path.join(self.state_dir, "decisions.jsonl")
+        self.ledger_path = os.path.join(self.state_dir, "pause-ledger.json")
+        self.tracker, self.history = LevelTracker(), RssHistory()
+        self.prev_ticks, self.prev_time = {}, None
+        self.mapping, self.mapping_time = {}, None
+        self.paseo_ok = True
+        self.tried = set()        # root pids already paused in this critical episode
+        self.notified = {}        # (agent, kind) -> {"state": tuple, "t": time}
+        self.owner_seen = set()   # (pid, start) of unattributed processes already reported
+        self.disk_snapshot, self.disk_time = None, None
+
+    # -- logging ------------------------------------------------------------
+    def log(self, event, **fields):
+        rec = {"ts": self.clock(), "event": event, "dry_run": self.dry_run, **fields}
+        with open(self.log_path, "a") as f:
+            f.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    def owner(self, message, **fields):
+        """Owner channel: decision log plus stderr (journal under systemd)."""
+        self.log("owner_notice", channel="owner", message=message, **fields)
+        print(f"resource-watch: {message}", file=self.err, flush=True)
+
+    # -- ledger and signals ---------------------------------------------------
+    def load_ledger(self):
+        try:
+            with open(self.ledger_path) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return []
+
+    def save_ledger(self, entries):
+        if self.dry_run:
+            return
+        tmp = self.ledger_path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(entries, f)
+        os.replace(tmp, self.ledger_path)
+
+    def signal(self, pid, sig):
+        name = signal.Signals(sig).name
+        if self.dry_run:
+            self.log("would_signal", pid=pid, signal=name)
+            return True
+        try:
+            self.send_signal(pid, sig)
+            return True
+        except OSError as e:
+            self.log("signal_failed", pid=pid, signal=name, error=str(e))
+            return False
+
+    def resume_entry(self, entry, procs, reason):
+        """SIGCONT every pid of the entry that still exists with the same start time."""
+        for item in entry["pids"]:
+            p = procs.get(item["pid"])
+            if p is not None and p.start == item["start"]:
+                self.signal(item["pid"], signal.SIGCONT)
+        self.log("resumed", root_pid=entry["root_pid"], agent=entry["agent"], reason=reason)
+
+    def recover(self):
+        """Startup: SIGCONT ledger pids that still match, then clear the ledger."""
+        entries = self.load_ledger()
+        if entries:
+            procs = read_processes(self.proc_root)
+            for e in entries:
+                self.resume_entry(e, procs, "startup-recovery")
+            self.save_ledger([])
+
+    # -- paseo ----------------------------------------------------------------
+    def refresh_mapping(self, force=False):
+        now = self.clock()
+        if not force and self.mapping_time is not None and now - self.mapping_time < PASEO_LS_TTL_SECONDS:
+            return True
+        try:
+            r = subprocess.run([self.paseo, "ls", "--json"], capture_output=True, text=True,
+                               timeout=PASEO_TIMEOUT_SECONDS)
+            if r.returncode != 0:
+                raise RuntimeError(f"exit {r.returncode}: {r.stderr.strip()[:200]}")
+            self.mapping = parse_paseo_ls(r.stdout, self.home)
+            self.mapping_time = now
+            return True
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
+            self.log("paseo_unreachable", error=str(e))
+            return False
+
+    def notify(self, agent, text, **fields):
+        """Send text to an agent. Returns False when paseo send fails."""
+        if self.dry_run:
+            self.log("would_send", agent=agent, text=text, **fields)
+            return True
+        fd, path = tempfile.mkstemp(prefix="msg-", suffix=".txt", dir=self.state_dir)
+        try:
+            with os.fdopen(fd, "w") as f:
+                f.write(text)
+            r = subprocess.run([self.paseo, "send", "--behavior", "steer", "--no-wait", agent,
+                                "--prompt-file", path], capture_output=True, text=True,
+                               timeout=PASEO_TIMEOUT_SECONDS)
+            ok = r.returncode == 0
+            err = r.stderr.strip()[:200]
+        except (OSError, subprocess.TimeoutExpired) as e:
+            ok, err = False, str(e)
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        self.log("sent" if ok else "send_failed", agent=agent, text=text, error=None if ok else err, **fields)
+        if not ok:
+            self.paseo_ok = False
+        return ok
+
+    # -- messages -------------------------------------------------------------
+    def describe(self, tree, procs, level_word, levels, uptime):
+        parts = []
+        for res in ("memory", "cpu"):
+            if res in levels.triggers:
+                t, th = levels.triggers[res]
+                parts.append(f"{res}: {t} ({th})")
+        age = ""
+        if uptime is not None:
+            age = f", age {_fmt_age(max(0, uptime - tree.start / os.sysconf('SC_CLK_TCK')))}"
+        return (f"Resource watcher {level_word}: your command `{tree.command[:120]}` (PID {tree.root_pid}) "
+                f"and its {len(tree.pids)} process(es) use {tree.rss / MB:.0f} MB RSS and "
+                f"{tree.cpu_cores:.1f} CPU cores{age}. Trigger: {'; '.join(parts) or 'n/a'}.")
+
+    def msg_warning(self, base):
+        return (base + " What happens next: no further warning unless the level becomes critical; "
+                "at critical this process is paused and resumed automatically. " + SUGGESTION)
+
+    def msg_paused(self, base):
+        return (base + f" The process tree is now PAUSED (SIGSTOP) and resumes automatically when pressure "
+                f"drops, or after {PAUSE_MAX_SECONDS // 60} minutes at most. " + SUGGESTION)
+
+    # -- main tick --------------------------------------------------------------
+    def uptime(self):
+        try:
+            return float(_read(os.path.join(self.proc_root, "uptime")).split()[0])
+        except (OSError, ValueError, IndexError):
+            return None
+
+    def tick(self):
+        now = self.clock()
+        procs = read_processes(self.proc_root)
+        elapsed = (now - self.prev_time) if self.prev_time else self.interval
+        prev_ticks = self.prev_ticks
+        trees = build_trees(procs, prev_ticks, max(elapsed, 1e-6))
+        self.prev_ticks = {p.pid: p.cpu_ticks for p in procs.values()}
+        self.prev_time = now
+        self.history.record(trees)
+        system = read_system(self.proc_root, self.disk_path)
+        levels = self.tracker.update(system)
+        load = max(levels.memory, levels.cpu)
+        ledger = self.load_ledger()
+        self.log("sample", load=LEVEL_NAMES[load], disk=LEVEL_NAMES[levels.disk],
+                 mem_available=system.mem_available, mem_psi=system.mem_psi_full_avg60,
+                 cpu_psi=system.cpu_psi_some_avg60, disk_free=system.disk_free_bytes)
+
+        need_paseo = load != OK or levels.disk != OK or bool(ledger) or bool(self.notified)
+        self.paseo_ok = self.refresh_mapping() if need_paseo else True
+
+        ledger = self.handle_pauses(ledger, procs, load)
+        if load == OK:
+            self.tried.clear()
+            self.owner_seen.clear()
+        elif self.paseo_ok:
+            self.handle_load(trees, procs, system, levels, load, ledger)
+        if load != OK and self.paseo_ok:
+            self.report_unattributed(procs, system, prev_ticks, elapsed)
+        if self.paseo_ok:
+            self.handle_resolved(load, levels.disk)
+        self.handle_disk(levels, now)
+
+    def handle_pauses(self, ledger, procs, load):
+        keep = []
+        now = self.clock()
+        for e in ledger:
+            alive = any((p := procs.get(i["pid"])) is not None and p.start == i["start"] for i in e["pids"])
+            if not alive:
+                self.log("pause_entry_gone", root_pid=e["root_pid"], agent=e["agent"])
+                self.notified.pop((e["agent"], "load"), None)
+                continue
+            if not self.paseo_ok:
+                reason = "paseo-unreachable"
+            elif load == OK:
+                reason = "normal"
+            elif now - e["paused_at"] >= PAUSE_MAX_SECONDS:
+                reason = "timeout"
+            else:
+                keep.append(e)
+                continue
+            self.resume_entry(e, procs, reason)
+            self.tried.add(e["root_pid"])
+            if reason == "paseo-unreachable":
+                self.notified.pop((e["agent"], "load"), None)
+            else:
+                text = ("Resource watcher: your paused command (PID %d) has been resumed (%s). "
+                        % (e["root_pid"], "pressure returned to normal" if reason == "normal"
+                           else f"{PAUSE_MAX_SECONDS // 60}-minute pause limit reached"))
+                if reason == "timeout":
+                    text += " If pressure stays critical another command may be paused. " + SUGGESTION
+                self.notify(e["agent"], text, kind="resumed", reason=reason, root_pid=e["root_pid"])
+                if reason == "normal":
+                    self.notified.pop((e["agent"], "load"), None)
+                else:
+                    self.notified[(e["agent"], "load")] = {"state": ("resumed", e["root_pid"], e["start"]), "t": now}
+        if len(keep) != len(ledger) or not self.paseo_ok:
+            self.save_ledger(keep)
+        return keep
+
+    def handle_load(self, trees, procs, system, levels, load, ledger):
+        now = self.clock()
+        paused_roots = {e["root_pid"] for e in ledger}
+        if load == CRITICAL and paused_roots:
+            return  # one tree paused at a time
+        exclude = self.tried | paused_roots
+        cand = select_candidate(trees, system.mem_total, self.history, exclude)
+        if cand is None:
+            if load == CRITICAL or (load == WARNING and ("load", "none") not in self.owner_seen):
+                self.owner_seen.add(("load", "none"))
+                self.owner(f"{LEVEL_NAMES[load]} load but no candidate tool tree", triggers=levels.triggers)
+            return
+        agent = agent_for_cwd(self.mapping, cand.cwd)
+        if agent is None:
+            if (cand.root_pid, cand.start) not in self.owner_seen:
+                self.owner_seen.add((cand.root_pid, cand.start))
+                self.owner(f"{LEVEL_NAMES[load]} load, candidate PID {cand.root_pid} "
+                           f"({cand.command[:80]}) has no Paseo agent for cwd {cand.cwd}")
+            return
+        base = self.describe(cand, procs, LEVEL_NAMES[load], levels, self.uptime())
+        key = (agent, "load")
+        prev = self.notified.get(key)
+        if load == WARNING:
+            if prev is not None and not (prev["state"][0] == "warning" and prev["state"][1:] != (cand.root_pid, cand.start)
+                                         and now - prev["t"] >= NOTIFY_COOLDOWN_SECONDS):
+                return
+            if self.notify(agent, self.msg_warning(base), kind="warning", root_pid=cand.root_pid):
+                self.notified[key] = {"state": ("warning", cand.root_pid, cand.start), "t": now}
+            return
+        # CRITICAL: tell the agent first; never pause when no one can be told.
+        if not self.notify(agent, self.msg_paused(base), kind="paused", root_pid=cand.root_pid):
+            self.log("pause_skipped", reason="send-failed", root_pid=cand.root_pid)
+            return
+        entry = {"root_pid": cand.root_pid, "start": cand.start, "agent": agent, "paused_at": now,
+                 "pids": [{"pid": pid, "start": procs[pid].start} for pid in cand.pids]}
+        self.save_ledger(ledger + [entry])
+        for pid in cand.pids:
+            self.signal(pid, signal.SIGSTOP)
+        self.notified[key] = {"state": ("paused", cand.root_pid, cand.start), "t": now}
+        self.log("paused", root_pid=cand.root_pid, agent=agent, pids=cand.pids, triggers=levels.triggers)
+
+    def handle_resolved(self, load, disk):
+        for (agent, kind), info in list(self.notified.items()):
+            if (kind == "load" and load == OK) or (kind == "disk" and disk == OK):
+                self.notify(agent, "Resource watcher: the problem has cleared; resource levels are back to "
+                            "normal. No action needed.", kind="resolved", resource=kind)
+                self.notified.pop((agent, kind), None)
+
+    def report_unattributed(self, procs, system, prev_ticks, elapsed):
+        for p in unattributed_heavy(procs, system.mem_total, prev_ticks, max(elapsed, 1e-6)):
+            if (p.pid, p.start) not in self.owner_seen:
+                self.owner_seen.add((p.pid, p.start))
+                self.owner(f"unattributed heavy process PID {p.pid} ({p.cmdline[:80] or p.comm}) "
+                           f"RSS {p.rss / MB:.0f} MB; not under a Paseo agent, not touched",
+                           pid=p.pid, rss=p.rss)
+
+    # -- disk -----------------------------------------------------------------
+    def snapshot_disk(self):
+        sizes = {}
+        try:
+            names = sorted(os.listdir(self.worktrees_dir))
+        except OSError:
+            names = []
+        for n in names:
+            path = os.path.join(self.worktrees_dir, n)
+            if os.path.isdir(path):
+                sizes[path] = dir_size(path)
+        for path in self.cache_dirs:
+            if os.path.isdir(path):
+                sizes[path] = dir_size(path)
+        return sizes
+
+    def handle_disk(self, levels, now):
+        if self.disk_time is not None and now - self.disk_time < DISK_INTERVAL_SECONDS:
+            return
+        old, self.disk_snapshot = self.disk_snapshot, self.snapshot_disk()
+        self.disk_time = now
+        self.log("disk_snapshot", sizes=self.disk_snapshot, level=LEVEL_NAMES[levels.disk])
+        if levels.disk == OK or old is None or not self.paseo_ok:
+            return
+        grown = sorted(((self.disk_snapshot[p] - old.get(p, 0), p) for p in self.disk_snapshot
+                        if self.disk_snapshot[p] - old.get(p, 0) >= DISK_GROWTH_BYTES), reverse=True)
+        trig, th = levels.triggers["disk"]
+        agents = {}
+        for growth, path in grown:
+            agent = agent_for_cwd(self.mapping, path)
+            if agent:
+                agents.setdefault(agent, []).append((growth, path))
+        if not agents:
+            self.owner(f"disk {LEVEL_NAMES[levels.disk]} ({trig}, {th}); no attributable worktree grew",
+                       grown=[p for _g, p in grown])
+            return
+        for agent, items in agents.items():
+            key = (agent, "disk")
+            if self.notified.get(key, {}).get("state") == ("disk", levels.disk):
+                continue
+            detail = "; ".join(f"{p} grew {g / MB:.0f} MB in {DISK_INTERVAL_SECONDS // 60} min" for g, p in items)
+            text = (f"Resource watcher disk {LEVEL_NAMES[levels.disk]}: root filesystem {trig} ({th}). "
+                    f"Growth in your worktree: {detail}. What happens next: this is a notification only; "
+                    f"nothing is paused or deleted, and no further message unless the level changes. "
+                    f"Suggestion: delete build outputs, node_modules caches, logs and test artifacts you "
+                    f"no longer need.")
+            if self.notify(agent, text, kind="disk", level=LEVEL_NAMES[levels.disk]):
+                self.notified[key] = {"state": ("disk", levels.disk), "t": now}
+
+    # -- loop -----------------------------------------------------------------
+    def run(self, once=False):
+        self.recover()
+        while True:
+            try:
+                self.tick()
+            except Exception as e:  # keep watching; log and continue
+                self.log("tick_error", error=repr(e))
+                print(f"resource-watch: tick error: {e!r}", file=self.err, flush=True)
+            if once:
+                return
+            self.sleep(self.interval)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Host resource watcher")
+    ap.add_argument("--interval", type=float, default=60.0, help="seconds between samples")
+    ap.add_argument("--once", action="store_true", help="run one sample and exit")
+    ap.add_argument("--dry-run", action="store_true", help="no signals, no sends; log intended actions")
+    ap.add_argument("--state-dir", default=DEFAULT_STATE_DIR)
+    ap.add_argument("--paseo", default="paseo", help="paseo executable")
+    a = ap.parse_args(argv)
+    Watcher(a.state_dir, paseo=a.paseo, dry_run=a.dry_run, interval=a.interval).run(once=a.once)
+
+
+if __name__ == "__main__":
+    main()
