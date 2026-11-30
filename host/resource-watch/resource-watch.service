@@ -3,7 +3,7 @@
 # Install as a SYSTEM unit (recommended; the watcher signals processes of the
 # agents' user, so run it as that user):
 #   sudo cp resource-watch.service /etc/systemd/system/
-#   edit User= and the ExecStart path below, then:
+#   edit User=, Environment=PATH and the ExecStart path below, then:
 #   sudo systemctl daemon-reload && sudo systemctl enable --now resource-watch
 # Alternative: USER unit in ~/.config/systemd/user/ (remove User=, use
 #   WantedBy=default.target, and manage with `systemctl --user`).
