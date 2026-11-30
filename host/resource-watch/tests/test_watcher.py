@@ -127,6 +127,37 @@ class ProcessTests(unittest.TestCase):
         self.assertIsNone(w.nearest_agent(self.procs, 15))
         self.assertIsNone(w.nearest_agent(self.procs, 20))
 
+    def test_nested_agents_never_in_tool_tree(self):
+        r = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(r, ignore_errors=True))
+        add_proc(r, 1, 0, "systemd")
+        add_proc(r, 10, 1, "pi", cwd="/work/a")
+        add_proc(r, 11, 10, "python3", start=11)
+        add_proc(r, 12, 11, "node", start=12)
+        add_proc(r, 13, 12, "claude", start=13)
+        add_proc(r, 14, 13, "bash", start=14)
+        add_proc(r, 20, 1, "pi", cwd="/work/b")
+        add_proc(r, 21, 20, "MainThread", start=21, cmd="node runner")
+        add_proc(r, 22, 21, "claude", start=22)
+        add_proc(r, 23, 22, "make", start=23)
+        procs = w.read_processes(r, PAGE)
+        trees = {t.root_pid: t for t in w.build_trees(procs, clk_tck=100)}
+        self.assertEqual(trees[11].pids and sorted(trees[11].pids), [11, 12])
+        self.assertEqual(trees[21].pids, [21])
+        self.assertEqual(trees[14].agent_pid, 13)  # nested agent starts its own attribution
+        self.assertEqual(trees[23].agent_pid, 22)
+
+    def test_paseo_daemon_protected_but_tool_paths_not(self):
+        r = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(r, ignore_errors=True))
+        add_proc(r, 5, 1, "Paseo Daemon", cmd="Paseo Daemon")
+        add_proc(r, 6, 5, "MainThread", cmd="node --disable-warning=DEP0040 /x/bin/paseo daemon run")
+        add_proc(r, 7, 1, "python3", cmd="python3 /home/dev/.paseo/worktrees/h/n/run.py")
+        procs = w.read_processes(r, PAGE)
+        self.assertTrue(w.is_protected(procs[5]))
+        self.assertTrue(w.is_protected(procs[6]))
+        self.assertFalse(w.is_protected(procs[7]))
+
     def test_protected(self):
         for pid in (1, 2, 3, 10, 14, 21):
             self.assertTrue(w.is_protected(self.procs[pid]), pid)

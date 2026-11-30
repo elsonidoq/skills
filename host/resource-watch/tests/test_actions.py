@@ -220,7 +220,7 @@ class LoadActions(Env):
 class DiskActions(Env):
     def setUp(self):
         super().setUp()
-        self.wa = os.path.join(self.wt, "a")
+        self.wa = os.path.join(self.wt, "h1", "a")  # real layout: worktrees/<hash>/<name>
         os.makedirs(self.wa)
         self.write_ls([{"id": "agent-a", "cwd": self.wa}])
         # root fs free space is read from the real statvfs of proc dir; force levels via thresholds
@@ -231,7 +231,7 @@ class DiskActions(Env):
                                  setattr(w, "DISK_GROWTH_BYTES", self.old[1])))
 
     def grow(self, name, n):
-        with open(os.path.join(self.wt, name, "big"), "ab") as f:
+        with open(os.path.join(self.wt, "h1", name, "big"), "ab") as f:
             f.write(b"x" * n)
 
     def test_disk_notify_only(self):
@@ -245,13 +245,67 @@ class DiskActions(Env):
         self.assertEqual(self.signals, [])
 
     def test_disk_unattributed_goes_to_owner(self):
-        other = os.path.join(self.wt, "unknown")
+        other = os.path.join(self.wt, "h1", "unknown")
         os.makedirs(other)
         self.tick()
         self.grow("unknown", 5000)
         self.tick(w.DISK_INTERVAL_SECONDS)
         self.assertEqual(self.sends(), [])
         self.assertTrue(any(e["event"] == "owner_notice" and "disk" in e["message"] for e in self.log_events()))
+
+
+class Robustness(Env):
+    def test_critical_no_candidate_owner_notice_once(self):
+        import shutil
+        shutil.rmtree(os.path.join(self.proc, "11"))
+        shutil.rmtree(os.path.join(self.proc, "12"))
+        self.set_mem(1)
+        for _ in range(3):
+            self.tick()
+        notes = [e for e in self.log_events() if e["event"] == "owner_notice" and "no candidate" in e["message"]]
+        self.assertEqual(len(notes), 1)
+
+    def test_pid_start_mismatch_skips_sigstop(self):
+        self.set_mem(2)
+        self.tick()
+        orig = w.read_processes
+        calls = []
+
+        def swapped(*a, **k):
+            r = orig(*a, **k)
+            if calls:
+                r[12].start = 999  # pid reused after the sample
+            calls.append(1)
+            return r
+        w.read_processes = swapped
+        self.addCleanup(lambda: setattr(w, "read_processes", orig))
+        self.set_mem(1)
+        self.tick()
+        self.assertEqual(self.sigs(signal.SIGSTOP), [11])
+
+    def test_failed_tick_still_resumes_after_timeout(self):
+        self.set_mem(1)
+        self.tick()
+        self.assertEqual(self.sigs(signal.SIGSTOP), [11, 12])
+        orig = w.read_system
+
+        def boom(*a, **k):
+            raise OSError("boom")
+        w.read_system = boom
+        self.addCleanup(lambda: setattr(w, "read_system", orig))
+        with self.assertRaises(OSError):
+            self.tick(w.PAUSE_MAX_SECONDS + 1)
+        self.assertEqual(self.sigs(signal.SIGCONT), [11, 12])
+        self.assertEqual(self.ledger(), [])
+
+    def test_log_failure_does_not_block_resume(self):
+        self.set_mem(1)
+        self.tick()
+        self.watcher.log_path = "/nonexistent-dir/x.jsonl"
+        self.watcher.err = open(os.devnull, "w")
+        self.set_mem(8)
+        self.tick()
+        self.assertEqual(self.sigs(signal.SIGCONT), [11, 12])
 
 
 if __name__ == "__main__":

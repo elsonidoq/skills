@@ -34,7 +34,6 @@ LEAK_GROWTH_BYTES = 300 * MB
 LEAK_WINDOW_SAMPLES = 10
 AGENT_COMMS = ("pi", "claude")
 PROTECTED_COMMS = ("pi", "claude", "systemd", "init")
-PROTECTED_CMDLINE_WORDS = ("paseo",)  # Paseo daemon/CLI processes
 
 OK, WARNING, CRITICAL = 0, 1, 2
 LEVEL_NAMES = {OK: "ok", WARNING: "warning", CRITICAL: "critical"}
@@ -154,8 +153,12 @@ def is_kernel_thread(p):
 def is_protected(p):
     if p.pid == 1 or is_kernel_thread(p) or p.comm in PROTECTED_COMMS:
         return True
-    head = [p.comm] + p.cmdline.split(" ")[:2]
-    return any(w in tok for w in PROTECTED_CMDLINE_WORDS for tok in head)
+    if p.comm.lower() == "paseo" or p.comm.startswith("Paseo "):
+        return True  # e.g. comm "Paseo Daemon"
+    head = p.cmdline.split(" ")[:3]
+    if head[:1] == ["Paseo"]:
+        return True  # cmdline "Paseo Daemon"
+    return any(os.path.basename(tok).lower() == "paseo" for tok in head)
 
 
 def nearest_agent(procs, pid):
@@ -222,7 +225,8 @@ def build_trees(procs, prev_ticks=None, interval=60.0, clk_tck=None):
     """Group processes into tool trees (direct child of an agent + descendants).
 
     prev_ticks: {pid: cpu_ticks} from the previous sample; CPU is the delta rate.
-    Returns trees whose root is not protected. Processes with no agent ancestor
+    Returns trees whose root is not protected; agent and protected processes are
+    never members and are never descended into. Processes with no agent ancestor
     are never included.
     """
     clk_tck = clk_tck or os.sysconf("SC_CLK_TCK")
@@ -234,12 +238,14 @@ def build_trees(procs, prev_ticks=None, interval=60.0, clk_tck=None):
     for agent in (p for p in procs.values() if is_agent(p)):
         for rpid in children.get(agent.pid, []):
             root = procs[rpid]
-            if is_protected(root):
+            if is_protected(root) or is_agent(root):
                 continue
             tree = ToolTree(rpid, root.start, agent.pid, agent.cwd, root.cmdline or root.comm)
             stack = [rpid]
             while stack:
                 p = procs[stack.pop()]
+                if p.pid != rpid and (is_agent(p) or is_protected(p)):
+                    continue  # a nested agent starts its own attribution
                 tree.pids.append(p.pid)
                 tree.rss += p.rss
                 if p.pid in prev_ticks and p.cpu_ticks >= prev_ticks[p.pid]:
@@ -420,8 +426,11 @@ class Watcher:
     # -- logging ------------------------------------------------------------
     def log(self, event, **fields):
         rec = {"ts": self.clock(), "event": event, "dry_run": self.dry_run, **fields}
-        with open(self.log_path, "a") as f:
-            f.write(json.dumps(rec, sort_keys=True) + "\n")
+        try:
+            with open(self.log_path, "a") as f:
+                f.write(json.dumps(rec, sort_keys=True) + "\n")
+        except OSError as e:  # e.g. ENOSPC: logging must never block resume
+            print(f"resource-watch: log write failed: {e}", file=self.err, flush=True)
 
     def owner(self, message, **fields):
         """Owner channel: decision log plus stderr (journal under systemd)."""
@@ -548,6 +557,23 @@ class Watcher:
     def tick(self):
         now = self.clock()
         procs = read_processes(self.proc_root)
+        try:
+            self.tick_body(now, procs)
+        except BaseException:
+            self.expire_pauses(now, procs)  # a failed tick must still end overdue pauses
+            raise
+
+    def expire_pauses(self, now, procs):
+        """Resume ledger entries past the pause limit or whose pids are gone; no notifications."""
+        keep = []
+        for e in self.load_ledger():
+            if now - e["paused_at"] >= PAUSE_MAX_SECONDS:
+                self.resume_entry(e, procs, "timeout-after-tick-failure")
+            else:
+                keep.append(e)
+        self.save_ledger(keep)
+
+    def tick_body(self, now, procs):
         elapsed = (now - self.prev_time) if self.prev_time else self.interval
         prev_ticks = self.prev_ticks
         trees = build_trees(procs, prev_ticks, max(elapsed, 1e-6))
@@ -622,8 +648,8 @@ class Watcher:
         exclude = self.tried | paused_roots
         cand = select_candidate(trees, system.mem_total, self.history, exclude)
         if cand is None:
-            if load == CRITICAL or (load == WARNING and ("load", "none") not in self.owner_seen):
-                self.owner_seen.add(("load", "none"))
+            if ("load", "none", load) not in self.owner_seen:
+                self.owner_seen.add(("load", "none", load))
                 self.owner(f"{LEVEL_NAMES[load]} load but no candidate tool tree", triggers=levels.triggers)
             return
         agent = agent_for_cwd(self.mapping, cand.cwd)
@@ -650,7 +676,12 @@ class Watcher:
         entry = {"root_pid": cand.root_pid, "start": cand.start, "agent": agent, "paused_at": now,
                  "pids": [{"pid": pid, "start": procs[pid].start} for pid in cand.pids]}
         self.save_ledger(ledger + [entry])
+        fresh = read_processes(self.proc_root)
         for pid in cand.pids:
+            cur = fresh.get(pid)
+            if cur is None or cur.start != procs[pid].start:
+                self.log("stop_skipped", pid=pid, reason="start-time-mismatch")
+                continue
             self.signal(pid, signal.SIGSTOP)
         self.notified[key] = {"state": ("paused", cand.root_pid, cand.start), "t": now}
         self.log("paused", root_pid=cand.root_pid, agent=agent, pids=cand.pids, triggers=levels.triggers)
@@ -677,10 +708,16 @@ class Watcher:
             names = sorted(os.listdir(self.worktrees_dir))
         except OSError:
             names = []
-        for n in names:
-            path = os.path.join(self.worktrees_dir, n)
-            if os.path.isdir(path):
-                sizes[path] = dir_size(path)
+        for n in names:  # layout: worktrees/<hash>/<name>, the level agent cwds use
+            hdir = os.path.join(self.worktrees_dir, n)
+            try:
+                subs = sorted(os.listdir(hdir)) if os.path.isdir(hdir) else []
+            except OSError:
+                subs = []
+            for sub in subs:
+                path = os.path.join(hdir, sub)
+                if os.path.isdir(path):
+                    sizes[path] = dir_size(path)
         for path in self.cache_dirs:
             if os.path.isdir(path):
                 sizes[path] = dir_size(path)
@@ -722,6 +759,13 @@ class Watcher:
     # -- loop -----------------------------------------------------------------
     def run(self, once=False):
         self.recover()
+
+        def stop(signum, _frame):
+            self.recover()  # resume every ledger entry before exit
+            sys.exit(0)
+        if not once:
+            signal.signal(signal.SIGTERM, stop)
+            signal.signal(signal.SIGINT, stop)
         while True:
             try:
                 self.tick()
