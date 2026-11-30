@@ -18,7 +18,9 @@ Other flags: `--interval SEC`, `--state-dir DIR`, `--paseo PATH`, `--set NAME=VA
 
 ## Install (owner action; nothing here installs it)
 
-The unit is `resource-watch.service`. Edit `User=` and the `ExecStart` path first.
+The unit is `resource-watch.service`. Edit `User=`, `Environment=PATH` (must contain the directory of `paseo` and `node`;
+systemd's default PATH does not include nvm) and the `ExecStart` path first. `ExecStart`
+must point at a retained checkout, not a disposable worktree.
 System unit (recommended):
 
     sudo cp host/resource-watch/resource-watch.service /etc/systemd/system/

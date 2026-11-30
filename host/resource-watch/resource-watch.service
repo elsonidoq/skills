@@ -14,7 +14,11 @@ After=network.target
 [Service]
 Type=simple
 User=dev
-ExecStart=/usr/bin/python3 /home/dev/.paseo/worktrees/0zfm1a0e/moving-dinosaur/host/resource-watch/watcher.py
+# paseo is a node script; systemd's default PATH lacks the nvm bin directory.
+# Adjust to `dirname $(which paseo)` on the target host.
+Environment=PATH=/home/dev/.nvm/versions/node/v24.21.0/bin:/usr/local/bin:/usr/bin:/bin
+# Point at a retained checkout (not a disposable worktree).
+ExecStart=/usr/bin/python3 /home/dev/projects/skills/host/resource-watch/watcher.py
 Restart=on-failure
 RestartSec=10
 Nice=10
