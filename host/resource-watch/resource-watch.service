@@ -1,0 +1,26 @@
+# Host resource watcher. NOT installed by the repository; see README.md.
+#
+# Install as a SYSTEM unit (recommended; the watcher signals processes of the
+# agents' user, so run it as that user):
+#   sudo cp resource-watch.service /etc/systemd/system/
+#   edit User= and the ExecStart path below, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now resource-watch
+# Alternative: USER unit in ~/.config/systemd/user/ (remove User=, use
+#   WantedBy=default.target, and manage with `systemctl --user`).
+[Unit]
+Description=Host resource watcher (Paseo agents)
+After=network.target
+
+[Service]
+Type=simple
+User=dev
+ExecStart=/usr/bin/python3 /home/dev/.paseo/worktrees/0zfm1a0e/moving-dinosaur/host/resource-watch/watcher.py
+Restart=on-failure
+RestartSec=10
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+IOWeight=20
+
+[Install]
+WantedBy=multi-user.target

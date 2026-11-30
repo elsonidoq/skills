@@ -740,7 +740,17 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="no signals, no sends; log intended actions")
     ap.add_argument("--state-dir", default=DEFAULT_STATE_DIR)
     ap.add_argument("--paseo", default="paseo", help="paseo executable")
+    ap.add_argument("--set", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a threshold constant, e.g. MEM_AVAIL_WARN=2147483648 (repeatable)")
     a = ap.parse_args(argv)
+    for item in a.set:
+        name, _, value = item.partition("=")
+        if not name.isupper() or not isinstance(globals().get(name), (int, float)):
+            ap.error(f"--set: unknown numeric constant {name!r}")
+        try:
+            globals()[name] = type(globals()[name])(float(value))
+        except ValueError:
+            ap.error(f"--set: bad value for {name}: {value!r}")
     Watcher(a.state_dir, paseo=a.paseo, dry_run=a.dry_run, interval=a.interval).run(once=a.once)
 
 
