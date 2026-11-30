@@ -56,7 +56,35 @@ State directory (default `~/.local/state/resource-watch/`):
 - `decisions.jsonl` — every decision, one JSON object per line.
 - `pause-ledger.json` — currently paused trees.
 
-Owner-channel notices also go to stderr: `journalctl -u resource-watch`.
+Owner-channel notices also go to stderr: `sudo journalctl -u resource-watch`. While the load
+is normal, the journal shows only the `Started` line; agent notifications go only to the
+decision log.
+
+### See which agents were notified
+
+Follow notifications live:
+
+    tail -f ~/.local/state/resource-watch/decisions.jsonl \
+      | grep --line-buffered -E '"event": "(sent|send_failed|paused|resumed|owner_notice)"'
+
+Each `sent` line has the agent ID, `kind` (`warning`, `paused`, `resumed`, `resolved`,
+`disk`) and the full message text.
+
+List notifications so far, one per line:
+
+    grep -E '"event": "(sent|paused|resumed)"' ~/.local/state/resource-watch/decisions.jsonl \
+      | python3 -c 'import sys,json,time
+    for l in sys.stdin:
+        e=json.loads(l); print(time.strftime("%m-%d %H:%M",time.localtime(e["ts"])), e["event"], e.get("kind",""), e.get("agent","")[:8], e.get("root_pid",""))'
+
+In Paseo, the message appears in the agent's timeline as a prompt that starts with the
+resource facts (`paseo logs <agentId>`).
+
+Events that show a problem:
+
+- `send_failed` or `paseo_unreachable` — the agent was not told; paused trees are resumed.
+- `tick_error` — one sample failed.
+- `signal_failed` — a pause or resume signal did not work.
 
 ## Tests
 
