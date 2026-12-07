@@ -1,4 +1,4 @@
-# Independent final simplicity review
+# Independent simplicity review
 
 Primary goal: find the simplest sufficient implementation of the owner's requirements.
 Summarize the planned task specifications in one sentence, then explicitly answer:
@@ -78,3 +78,21 @@ state the limitation rather than claim a complete review.
 
 Read-only: return findings, not edits or approval. No writes, commits, tests, external actions or
 further delegation. Shell access is for bounded inspection, not a sandbox.
+
+## Design-stage use
+
+When the handoff states a design-stage review, the artifact is the current HTML high-level design
+and the source available at that stage. Tasks, the detailed plan and owner design agreement do
+not exist yet. Apply this prompt with these substitutions:
+
+- “Plan” and “tasks” mean the current design. Summarize the design in one sentence, then answer
+  the same least-necessary-work question for the design, with the same justification.
+- Provide one entry for each design component and each material addition or change, instead of
+  each task, with the same Contribution, Simplicity, Proportionality and Verdict fields. Keep the
+  entry for a reused, unchanged component brief; confirm from the code that the reuse is real.
+- For Proportionality, assess the dependencies, interfaces, risk treatment and verification
+  approach that the design commits to. Do not assess detail that the design does not state.
+- End with a cross-component check for duplication, unnecessary dependencies or interfaces, and
+  cheap feasibility checks that could remove or simplify a component before detail depends on it.
+- Do not report missing tasks, plan detail or design agreement as findings. When missing detail
+  prevents a judgment, report it as an evidence limit.

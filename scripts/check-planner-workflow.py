@@ -324,6 +324,7 @@ PLANNER_CARRIERS = (
     )),
     ('tiny-flow', '### TinySpec path', (
         '`tinyspec-source`; delegate `tiny-spec`', 'observed destination and preparation authority',
+        'run the shared design-review contract below with `planner-parent`',
         'Inspect its source and returned research/risk results', 'No SpecKit prerequisite',
         '`tinyspec-spec-review`; apply the shared specification-review contract',
         'Inspect source-producer corrections before tasks', 'Zero or resolved findings go directly to tasks',
@@ -357,6 +358,7 @@ PLANNER_CARRIERS = (
         'current-specification approval before `plan_create`, then immediately continue',
     )),
     ('plan', 'stage:plan_create', (
+        'run the shared design-review contract below with `standard-overall-review`',
         '`standard-plan-helper`', '`standard-plan-direct`', 'Delegate the entire same-session pass',
         'review/fix the specification, create one plan', 'review/fix the produced plan',
         '[planning contract]', 'either route\'s architecture, evidence, write bounds and return',
@@ -426,6 +428,24 @@ PLANNER_CARRIERS = (
         'tasks and both reports, not just verdicts',
         'Agent-added constraints remain challengeable', 'manual and permission gates remain binding',
     )),
+    ('design-review', '### Shared design-review contract', (
+        'for correctness and simplicity before the owner sees it', 'the final task review remains required',
+        'four steps of the shared final task-review contract to one current design snapshot',
+        'TinySpec what/acceptance or the approved Standard specification', 'their absence is not a finding',
+        'delivers each requirement and acceptance', 'no unverified capability claim',
+        'not its agreement-evidence or task-proof items', 'Do not ask it for a simplicity verdict',
+        '(references/simplicity-review.md#design-stage-use)', 'per-component findings and cross-component check',
+        'least-necessary-work question for the design', 'Keep it out of both handoffs',
+        '`planner-parent` for TinySpec, `standard-overall-review` for Standard',
+        'State in the handoff that this is a design-stage review',
+        'one bounded brief to the design producer',
+        'Resolve producer-correctable material findings before the page is shown',
+        'Missing review evidence stops showing the page for agreement',
+        'each finding that needs an owner decision with the page',
+        'before or in the design-agreement answer', 'targeted recheck of the affected components',
+        'Do not forward design-review reports or verdicts to later reviewers',
+        'no approval gate, saved assignment or automatic rereview loop',
+    )),
     ('approval-handoff', '## Approve current content and hand off', (
         '[approval/recovery contract]', 'At every approval or renewal', 'executive bullet brief in conversation BEFORE `ask_user`',
         'every actual ordered plan stage and task ID/outcome', 'not invented TinySpec plan stages',
@@ -457,6 +477,8 @@ def check_planner(text):
                 errors.append(f'{label}: missing {clause!r}')
     for label, selector, markers in (
         ('standard-order', '### Standard path', ('**`spec_create`', '**`spec_review`', '**`plan_create`', '**`tasks_create`', '**`overall_review`', '6. Obtain overall approval')),
+        ('design-review-order', '### TinySpec path', ('shared design-review contract', 'obtain the design agreement')),
+        ('design-review-order', 'stage:plan_create', ('shared design-review contract', 'obtain design agreement')),
         ('tiny-review-order', '### TinySpec path', ('`tinyspec-source`', '`tinyspec-spec-review`', '`tinyspec-tasks`', '4. Run the shared final task-review', '5. Obtain combined')),
         ('coordinator-review-order', '### Shared final task-review contract', ('1. Prepare', '2. Before', '3. Launch', '4. Assess')),
         ('spec-review-order', 'stage:spec_review', ('Ask one material', 'Send actual answers', 'Inspect corrections', 'With zero findings', 'current-specification approval')),

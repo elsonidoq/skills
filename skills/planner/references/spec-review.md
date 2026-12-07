@@ -82,7 +82,8 @@ do not manufacture a question.
 For both TinySpec and Standard, inspect the current project-owned self-contained interactive
 HTML high-level design and any actual design agreement evidence supplied. At Standard
 requirements review before page production, check the obligations, not nonexistent agreement
-evidence; final review checks the actual page and ordering. Apply the
+evidence; final review checks the actual page and ordering. At the planner's design review,
+which runs before the page is shown, check the page obligations and not agreement evidence. Apply the
 [interactive design contract](approval-and-recovery.md#interactive-design-agreement-before-detail):
 approach, interfaces, dependencies, material risks, clickable component popup executive bullets
 (purpose, inputs/outputs, boundaries, significant choices), below-schematic goal, supported

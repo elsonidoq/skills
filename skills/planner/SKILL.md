@@ -111,7 +111,8 @@ alone is not availability evidence. Missing, malformed, unsupported or unavailab
 return the resolver's focused owner correction question, with no recommendation or substitute.
 Parent assessment/dialogue retains the owner-launched binding. TinySpec final correctness review
 inherits `planner-parent` in a fresh reviewer; simplicity uses the same final-review binding in
-another fresh session. Planning assignments do not select implementation models or batches.
+another fresh session. The design review uses the same path binding for both of its reviewers.
+Planning assignments do not select implementation models or batches.
 
 Corrections retain the producing operation's assignment. Use suitable originating context;
 if a saved edit conflicts with that context, obtain precise stage-specific resolution. Inspect
@@ -184,8 +185,10 @@ a prerequisite needs evidence that it blocks the selected change, not repeated h
 
 For both depths, apply [interactive design agreement before detail](references/approval-and-recovery.md#interactive-design-agreement-before-detail).
 Discover the project-owned HTML destination; have the authorized producer create the actual
-self-contained interactive HTML high-level design, then show it and obtain explicit owner
-design agreement before detailed architecture plan production or continuation. Pass shown
+self-contained interactive HTML high-level design, run the
+[shared design-review contract](#shared-design-review-contract) on it, then show the reviewed
+page and obtain explicit owner design agreement before detailed architecture plan production
+or continuation. Pass shown
 content identity, actual answer/scope and ordering to downstream producers/reviewers. Page
 interaction, silence, denial or cancellation grants nothing. Significant design changes renew
 agreement before affected planning; reuse a settled grant only for its actual shown scope.
@@ -196,7 +199,8 @@ Routine mechanics remain autonomous; no new task schema or runtime startup gate 
 
 1. Resolve `tinyspec-source`; delegate `tiny-spec` with request, decisions, observed destination
    and preparation authority. First receive its what/acceptance and HTML high-level design;
-   obtain the design agreement above before resuming the producer's detailed how. Inspect its
+   run the shared design-review contract below with `planner-parent` and inspect its corrections;
+   then obtain the design agreement above before resuming the producer's detailed how. Inspect its
    source and returned research/risk results. No SpecKit
    prerequisite applies.
 2. Resolve `tinyspec-spec-review`; apply the shared specification-review contract below. Inspect
@@ -236,8 +240,9 @@ Missing repair capability, principles or verification stops affected work; do no
    With zero findings, skip questions. After zero or inspected corrections, obtain and durably record
    current-specification approval before `plan_create`, then immediately continue.
 3. **`plan_create`:** first arrange the project-owned HTML high-level design under the selected
-   plan-producer assignment and preparation authority, then obtain design agreement before
-   setup-plan or detailed plan production/continuation. Do not dispatch an uninterrupted
+   plan-producer assignment and preparation authority, run the shared design-review contract
+   below with `standard-overall-review` and inspect its corrections, then obtain design agreement
+   before setup-plan or detailed plan production/continuation. Do not dispatch an uninterrupted
    page-to-detail pass without that actual grant. After agreement, resolve `standard-plan-helper` when using `delegating-architectural-planning`,
    otherwise `standard-plan-direct`. Delegate the entire same-session pass: review/fix the
    specification, create one plan through the observed capability, then review/fix the produced plan.
@@ -327,6 +332,46 @@ Before presenting final approval, summarize planned task specifications in one s
 the least-necessary-work question from step 2 above, with the same evidence and justification
 requirements, using the tasks and both reports, not just verdicts. Agent-added constraints remain challengeable; genuine requirements and safety,
 manual and permission gates remain binding.
+
+### Shared design-review contract
+
+Both paths review the produced HTML high-level design for correctness and simplicity before the
+owner sees it, so that the source detail, plan and tasks build on a reviewed design. This is the
+first of two correctness and simplicity reviews; the final task review remains required.
+
+Apply the four steps of the shared final task-review contract to one current design snapshot,
+with these differences:
+
+- **Inputs:** the original request, actual owner decisions, the authoritative source at this stage
+  (TinySpec what/acceptance or the approved Standard specification), the exact design page path
+  and content identity, and verified constraints, risks, accepted decisions and memory. Tasks,
+  the detailed plan and design agreement do not exist yet; their absence is not a finding.
+- **Correctness** checks that the design delivers each requirement and acceptance, is feasible
+  at the affected interfaces, covers the necessary components, interfaces, dependencies and
+  material risks, follows principles and accepted decisions, and makes no unverified capability
+  claim. It applies the page obligations of the
+  [design and task proof review](references/spec-review.md#design-and-task-proof-review), not its
+  agreement-evidence or task-proof items. Do not ask it for a simplicity verdict.
+- **Simplicity** uses the design-stage use of
+  [the simplicity prompt](references/simplicity-review.md#design-stage-use)
+  with the executive bullets and exclusions of the simplicity contract above. State in the
+  handoff that this is a design-stage review. Consume its per-component findings and
+  cross-component check, including evidence limits.
+- **Parent analysis:** before launch, answer the least-necessary-work question for the design in
+  session with the same evidence and justification requirements. Keep it out of both handoffs.
+- **Binding:** both fresh read-only reviewers use the path's final-review binding unchanged:
+  `planner-parent` for TinySpec, `standard-overall-review` for Standard.
+- **Corrections:** send one bounded brief to the design producer under its producing assignment
+  and inspect the corrected page. Resolve producer-correctable material findings before the page
+  is shown. Missing review evidence stops showing the page for agreement, not the other
+  independent review. Then show the corrected current page and tell the owner what the review
+  changed. Present each finding that needs an owner decision with the page, and resolve it
+  before or in the design-agreement answer.
+
+A significant design change after agreement gets a targeted recheck of the affected components
+before renewed agreement, not an automatic full review. Do not forward design-review reports or
+verdicts to later reviewers. This contract adds no approval gate, saved assignment or automatic
+rereview loop.
 
 ## Approve current content and hand off
 

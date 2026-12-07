@@ -2673,6 +2673,24 @@ class IntentSpecificationReviewTests(unittest.TestCase):
         role = (ROOT / "roles/coherence-reviewer.md").read_text()
         self.assertIn("do not add a separate simplicity assessment to that stage", role)
 
+    def test_design_review_precedes_agreement_and_uses_design_stage_prompt(self):
+        """Instruction-carrier order and prompt presence only, not live review proof."""
+        text = checker.load_texts()["planner"]
+        assert_planner_mutations(self, ("design-review",))
+        for selector, agreement in (("### TinySpec path", "obtain the design agreement"),
+                                    ("stage:plan_create", "obtain design agreement")):
+            body = checker.operational_carrier(text, selector)
+            late = body.replace("shared design-review contract", "TEMP", 1).replace(
+                agreement, "shared design-review contract", 1).replace("TEMP", agreement, 1)
+            with self.subTest(selector=selector):
+                self.assertTrue(any(e.startswith("design-review-order:")
+                                    for e in checker.check_planner(text.replace(body, late, 1))))
+        prompt = (ROOT / "skills/planner/references/simplicity-review.md").read_text()
+        stage = checker.section(prompt, "## Design-stage use")
+        for clause in ("one entry for each design component", "cross-component check",
+                       "Do not report missing tasks, plan detail or design agreement as findings"):
+            self.assertIn(clause, " ".join(stage.split()))
+
     def test_simplest_sufficient_review_and_evidence_mutations(self):
         """Instruction-carrier sensitivity only; live exercises are documented separately."""
         texts = checker.load_texts()
