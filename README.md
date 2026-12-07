@@ -137,7 +137,8 @@ Request → Planner → Choose│                                               
 - **Design before detail (both depths):** discover a project-owned self-contained interactive
   HTML page. Show approach, interfaces, dependencies and material risks with clickable component
   briefs and overall executive bullets; require keyboard/mobile readability and Close/Escape/focus
-  return. Obtain actual owner design agreement before detailed architecture plan production or
+  return. Fresh independent correctness and simplicity reviews of the page run before you see it;
+  the final task review remains. Obtain actual owner design agreement before detailed architecture plan production or
   continuation. Page interaction, silence, denial or cancellation is not consent. Significant
   changes renew agreement before affected planning. Requirements approval, design agreement and
   final implementation approval remain distinct; reuse a settled grant for its actual shown scope.
