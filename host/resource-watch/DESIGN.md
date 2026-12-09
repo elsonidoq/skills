@@ -23,9 +23,9 @@ at the critical level only, pauses the responsible command tree until pressure d
 
    | | Warning | Critical |
    |---|---|---|
-   | Memory | MemAvailable < 2.5 GiB or memory PSI full avg60 > 10% | MemAvailable < 1.2 GiB or memory PSI full avg60 > 30% |
+   | Memory | MemAvailable < 1 GiB or memory PSI full avg60 > 10% | MemAvailable < 0.5 GiB or memory PSI full avg60 > 30% |
    | CPU | CPU PSI some avg60 > 60% for 3 consecutive samples | > 85% for 3 consecutive samples |
-   | Disk | free < 8 GB | free < 3 GB |
+   | Disk | free < 8 GB | free < 3 GB; emergency: free < 1 GB |
 
 ## Selection (CPU/memory)
 
@@ -47,6 +47,10 @@ at the critical level only, pauses the responsible command tree until pressure d
 - **Disk:** notify only, never pause. Every 10 minutes snapshot sizes of
   `~/.paseo/worktrees/*` and known caches; attribute to the worktree that grew and map to
   its agent by cwd. If none clearly grew, notify the owner channel only.
+  **Emergency (free < 1 GB):** check at once when the level is reached (no wait for the
+  10-minute interval). Send an `URGENT: DISK ALMOST FULL` message to each agent whose worktree
+  grew; if none grew, send it to every Paseo agent. Repeat every 10 minutes while the level
+  stays. Always write an owner-channel line. Still notify only: nothing is paused or deleted.
 - **No repetition:** notify a target again only when its state changes (warning → critical,
   paused → resumed/resolved, or a different tree is selected). 10-minute cooldown backstop.
   No snooze command.

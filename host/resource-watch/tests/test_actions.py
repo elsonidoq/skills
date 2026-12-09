@@ -115,7 +115,7 @@ class Env(unittest.TestCase):
 
 class LoadActions(Env):
     def test_warn_once_no_repeat(self):
-        self.set_mem(2)
+        self.set_mem(0.75)
         self.tick()
         self.tick()
         self.tick()
@@ -127,9 +127,9 @@ class LoadActions(Env):
         self.assertEqual(self.signals, [])
 
     def test_escalate_to_pause_then_resume_on_normal(self):
-        self.set_mem(2)
+        self.set_mem(0.75)
         self.tick()
-        self.set_mem(1)
+        self.set_mem(0.25)
         self.tick()
         self.assertEqual(len(self.sends()), 2)
         self.assertEqual(self.sigs(signal.SIGSTOP), [11, 12])
@@ -149,7 +149,7 @@ class LoadActions(Env):
 
     def test_auto_resume_after_five_minutes_then_next_candidate(self):
         add_proc(self.proc, 13, 10, "make", rss_mb=900, start=400, cmd="make -j", cwd="/work/a")
-        self.set_mem(1)
+        self.set_mem(0.25)
         self.tick()
         self.assertEqual(self.sigs(signal.SIGSTOP), [11, 12])  # newest first
         self.tick(200)
@@ -160,7 +160,7 @@ class LoadActions(Env):
         self.assertTrue(any(e["event"] == "resumed" and e["reason"] == "timeout" for e in self.log_events()))
 
     def test_resume_on_paseo_failure(self):
-        self.set_mem(1)
+        self.set_mem(0.25)
         self.tick()
         self.assertEqual(self.sigs(signal.SIGSTOP), [11, 12])
         self.flag("unreachable")
@@ -170,13 +170,13 @@ class LoadActions(Env):
 
     def test_send_failure_does_not_pause(self):
         self.flag("failsend")
-        self.set_mem(1)
+        self.set_mem(0.25)
         self.tick()
         self.assertEqual(self.signals, [])
         self.assertTrue(any(e["event"] == "send_failed" for e in self.log_events()))
 
     def test_startup_ledger_recovery(self):
-        self.set_mem(1)
+        self.set_mem(0.25)
         self.tick()
         self.signals.clear()
         # new watcher process; pid 12 restarted with a different start time
@@ -189,7 +189,7 @@ class LoadActions(Env):
 
     def test_dry_run_no_signals_no_sends(self):
         wd = self.make(dry_run=True)
-        self.set_mem(1)
+        self.set_mem(0.25)
         self.clock.t += 60
         wd.tick()
         self.assertEqual(self.signals, [])
@@ -202,7 +202,7 @@ class LoadActions(Env):
         add_proc(self.proc, 30, 1, "stress", rss_mb=1200, start=700, cmd="stress --vm 1")
         shutil.rmtree(os.path.join(self.proc, "11"))
         shutil.rmtree(os.path.join(self.proc, "12"))  # no candidate tree left
-        self.set_mem(2)
+        self.set_mem(0.75)
         err = []
 
         class E:
@@ -253,20 +253,52 @@ class DiskActions(Env):
         self.assertEqual(self.sends(), [])
         self.assertTrue(any(e["event"] == "owner_notice" and "disk" in e["message"] for e in self.log_events()))
 
+    def emergency(self):
+        old = w.DISK_FREE_EMERGENCY
+        w.DISK_FREE_EMERGENCY = 1 << 62
+        self.addCleanup(setattr, w, "DISK_FREE_EMERGENCY", old)
+
+    def test_disk_emergency_immediate_all_agents_when_none_grew(self):
+        self.write_ls([{"id": "agent-a", "cwd": self.wa}, {"id": "agent-b", "cwd": "/work/b"}])
+        self.tick()  # baseline at warning level
+        self.assertEqual(self.sends(), [])
+        self.emergency()
+        self.tick(60)  # escalation: no wait for the disk interval
+        self.assertEqual(len(self.sends()), 2)
+        self.assertIn("URGENT: DISK ALMOST FULL", self.messages())
+        self.assertIn("every running agent", self.messages())
+        self.assertTrue(any(e["event"] == "owner_notice" and "URGENT" in e["message"] for e in self.log_events()))
+        self.tick(60)  # no repeat before the interval
+        self.assertEqual(len(self.sends()), 2)
+        self.tick(w.DISK_INTERVAL_SECONDS)  # repeats while the level stays
+        self.assertEqual(len(self.sends()), 4)
+        self.assertEqual(self.signals, [])
+
+    def test_disk_emergency_only_grown_agent(self):
+        self.write_ls([{"id": "agent-a", "cwd": self.wa}, {"id": "agent-b", "cwd": "/work/b"}])
+        self.emergency()
+        self.tick()  # first sample: no growth data, so every agent is told
+        self.assertEqual(len(self.sends()), 2)
+        self.grow("a", 5000)
+        self.tick(w.DISK_INTERVAL_SECONDS)
+        self.assertEqual(len(self.sends()), 3)
+        self.assertIn("agent-a", self.sends()[-1])
+        self.assertIn("Growth in your worktree", self.messages())
+
 
 class Robustness(Env):
     def test_critical_no_candidate_owner_notice_once(self):
         import shutil
         shutil.rmtree(os.path.join(self.proc, "11"))
         shutil.rmtree(os.path.join(self.proc, "12"))
-        self.set_mem(1)
+        self.set_mem(0.25)
         for _ in range(3):
             self.tick()
         notes = [e for e in self.log_events() if e["event"] == "owner_notice" and "no candidate" in e["message"]]
         self.assertEqual(len(notes), 1)
 
     def test_pid_start_mismatch_skips_sigstop(self):
-        self.set_mem(2)
+        self.set_mem(0.75)
         self.tick()
         orig = w.read_processes
         calls = []
@@ -279,12 +311,12 @@ class Robustness(Env):
             return r
         w.read_processes = swapped
         self.addCleanup(lambda: setattr(w, "read_processes", orig))
-        self.set_mem(1)
+        self.set_mem(0.25)
         self.tick()
         self.assertEqual(self.sigs(signal.SIGSTOP), [11])
 
     def test_failed_tick_still_resumes_after_timeout(self):
-        self.set_mem(1)
+        self.set_mem(0.25)
         self.tick()
         self.assertEqual(self.sigs(signal.SIGSTOP), [11, 12])
         orig = w.read_system
@@ -299,7 +331,7 @@ class Robustness(Env):
         self.assertEqual(self.ledger(), [])
 
     def test_log_failure_does_not_block_resume(self):
-        self.set_mem(1)
+        self.set_mem(0.25)
         self.tick()
         self.watcher.log_path = "/nonexistent-dir/x.jsonl"
         self.watcher.err = open(os.devnull, "w")

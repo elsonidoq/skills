@@ -19,8 +19,8 @@ from dataclasses import dataclass, field
 # ---- Tunable thresholds (all in one place) ---------------------------------
 GIB = 1024 ** 3
 MB = 1024 ** 2
-MEM_AVAIL_WARN = 2.5 * GIB
-MEM_AVAIL_CRIT = 1.2 * GIB
+MEM_AVAIL_WARN = 1 * GIB
+MEM_AVAIL_CRIT = 0.5 * GIB
 MEM_PSI_WARN = 10.0          # memory PSI "full" avg60, percent
 MEM_PSI_CRIT = 30.0
 CPU_PSI_WARN = 60.0          # cpu PSI "some" avg60, percent
@@ -28,6 +28,7 @@ CPU_PSI_CRIT = 85.0
 CPU_CONSECUTIVE_SAMPLES = 3
 DISK_FREE_WARN = 8 * 10 ** 9  # bytes
 DISK_FREE_CRIT = 3 * 10 ** 9
+DISK_FREE_EMERGENCY = 1 * 10 ** 9  # urgent; checked at once, repeated every DISK_INTERVAL_SECONDS
 CANDIDATE_RAM_FRACTION = 0.10
 CANDIDATE_CORES = 1.0
 LEAK_GROWTH_BYTES = 300 * MB
@@ -35,8 +36,8 @@ LEAK_WINDOW_SAMPLES = 10
 AGENT_COMMS = ("pi", "claude")
 PROTECTED_COMMS = ("pi", "claude", "systemd", "init")
 
-OK, WARNING, CRITICAL = 0, 1, 2
-LEVEL_NAMES = {OK: "ok", WARNING: "warning", CRITICAL: "critical"}
+OK, WARNING, CRITICAL, EMERGENCY = 0, 1, 2, 3  # EMERGENCY is used for disk only
+LEVEL_NAMES = {OK: "ok", WARNING: "warning", CRITICAL: "critical", EMERGENCY: "emergency"}
 
 
 # ---- System state ----------------------------------------------------------
@@ -315,7 +316,10 @@ class LevelTracker:
             lv.cpu = WARNING
             lv.triggers["cpu"] = (f"CPU PSI some avg60 {s.cpu_psi_some_avg60:.1f}%", f"> {CPU_PSI_WARN}% for {CPU_CONSECUTIVE_SAMPLES} samples")
 
-        if s.disk_free_bytes < DISK_FREE_CRIT:
+        if s.disk_free_bytes < DISK_FREE_EMERGENCY:
+            lv.disk = EMERGENCY
+            lv.triggers["disk"] = (f"free {s.disk_free_bytes / 1e9:.2f} GB", f"< {DISK_FREE_EMERGENCY / 1e9:.0f} GB")
+        elif s.disk_free_bytes < DISK_FREE_CRIT:
             lv.disk = CRITICAL
             lv.triggers["disk"] = (f"free {s.disk_free_bytes / 1e9:.1f} GB", f"< {DISK_FREE_CRIT / 1e9:.0f} GB")
         elif s.disk_free_bytes < DISK_FREE_WARN:
@@ -422,6 +426,7 @@ class Watcher:
         self.notified = {}        # (agent, kind) -> {"state": tuple, "t": time}
         self.owner_seen = set()   # (pid, start) of unattributed processes already reported
         self.disk_snapshot, self.disk_time = None, None
+        self.disk_last_level = OK
 
     # -- logging ------------------------------------------------------------
     def log(self, event, **fields):
@@ -724,21 +729,33 @@ class Watcher:
         return sizes
 
     def handle_disk(self, levels, now):
-        if self.disk_time is not None and now - self.disk_time < DISK_INTERVAL_SECONDS:
+        emergency = levels.disk == EMERGENCY
+        escalated = emergency and self.disk_last_level != EMERGENCY
+        if not escalated and self.disk_time is not None and now - self.disk_time < DISK_INTERVAL_SECONDS:
             return
         old, self.disk_snapshot = self.disk_snapshot, self.snapshot_disk()
+        span = (now - self.disk_time) if self.disk_time is not None else 0
         self.disk_time = now
+        self.disk_last_level = levels.disk
         self.log("disk_snapshot", sizes=self.disk_snapshot, level=LEVEL_NAMES[levels.disk])
-        if levels.disk == OK or old is None or not self.paseo_ok:
+        if levels.disk == OK:
             return
-        grown = sorted(((self.disk_snapshot[p] - old.get(p, 0), p) for p in self.disk_snapshot
-                        if self.disk_snapshot[p] - old.get(p, 0) >= DISK_GROWTH_BYTES), reverse=True)
         trig, th = levels.triggers["disk"]
+        if emergency:  # always reaches the owner, even when Paseo is unreachable
+            self.owner(f"URGENT: disk almost full ({trig}, {th})")
+        if (old is None and not emergency) or not self.paseo_ok:
+            return
+        grown = [] if old is None else sorted(
+            ((self.disk_snapshot[p] - old.get(p, 0), p) for p in self.disk_snapshot
+             if self.disk_snapshot[p] - old.get(p, 0) >= DISK_GROWTH_BYTES), reverse=True)
         agents = {}
         for growth, path in grown:
             agent = agent_for_cwd(self.mapping, path)
             if agent:
                 agents.setdefault(agent, []).append((growth, path))
+        if emergency:
+            self.disk_emergency(agents, trig, th, span, now)
+            return
         if not agents:
             self.owner(f"disk {LEVEL_NAMES[levels.disk]} ({trig}, {th}); no attributable worktree grew",
                        grown=[p for _g, p in grown])
@@ -755,6 +772,27 @@ class Watcher:
                     f"no longer need.")
             if self.notify(agent, text, kind="disk", level=LEVEL_NAMES[levels.disk]):
                 self.notified[key] = {"state": ("disk", levels.disk), "t": now}
+
+    def disk_emergency(self, agents, trig, th, span, now):
+        """Below DISK_FREE_EMERGENCY: tell the agents whose worktree grew, else every agent.
+        Repeats on every disk check (DISK_INTERVAL_SECONDS) while the level stays."""
+        targets = agents or {a: [] for a in sorted(set(self.mapping.values()))}
+        for agent, items in targets.items():
+            if items:
+                mins = max(1, round(span / 60))
+                why = "Growth in your worktree: " + "; ".join(
+                    f"{p} grew {g / MB:.0f} MB in {mins} min" for g, p in items) + "."
+            else:
+                why = ("No single worktree clearly grew, so every running agent gets this message. "
+                       "Check whether your work writes large files.")
+            text = (f"URGENT: DISK ALMOST FULL. Resource watcher: root filesystem {trig} ({th}). "
+                    f"When the disk is full, writes fail for every agent: builds, git, logs and "
+                    f"session files. {why} Do this now: stop any command that writes large output, "
+                    f"then delete build outputs, node_modules, caches, logs and test artifacts you no "
+                    f"longer need. Nothing is paused or deleted automatically. This message repeats "
+                    f"every {DISK_INTERVAL_SECONDS // 60} min while free space stays below the limit.")
+            if self.notify(agent, text, kind="disk", level="emergency"):
+                self.notified[(agent, "disk")] = {"state": ("disk", EMERGENCY), "t": now}
 
     # -- loop -----------------------------------------------------------------
     def run(self, once=False):

@@ -68,8 +68,8 @@ class LevelTests(unittest.TestCase):
     def test_memory_levels(self):
         t = w.LevelTracker()
         self.assertEqual(t.update(self.sys()).memory, w.OK)
-        self.assertEqual(t.update(self.sys(mem_available=2 * w.GIB)).memory, w.WARNING)
-        self.assertEqual(t.update(self.sys(mem_available=1 * w.GIB)).memory, w.CRITICAL)
+        self.assertEqual(t.update(self.sys(mem_available=int(0.75 * w.GIB))).memory, w.WARNING)
+        self.assertEqual(t.update(self.sys(mem_available=int(0.25 * w.GIB))).memory, w.CRITICAL)
         self.assertEqual(t.update(self.sys(mem_psi_full_avg60=11)).memory, w.WARNING)
         self.assertEqual(t.update(self.sys(mem_psi_full_avg60=31)).memory, w.CRITICAL)
 
@@ -77,6 +77,7 @@ class LevelTests(unittest.TestCase):
         t = w.LevelTracker()
         self.assertEqual(t.update(self.sys(disk_free_bytes=7 * 10 ** 9)).disk, w.WARNING)
         self.assertEqual(t.update(self.sys(disk_free_bytes=2 * 10 ** 9)).disk, w.CRITICAL)
+        self.assertEqual(t.update(self.sys(disk_free_bytes=5 * 10 ** 8)).disk, w.EMERGENCY)
 
     def test_cpu_needs_three_consecutive(self):
         t = w.LevelTracker()
