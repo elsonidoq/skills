@@ -212,11 +212,6 @@ class GraphRecoveryTests(ProjectTest):
                 with self.assertRaisesRegex(Blocked, 'remains unchanged after scoped correction'):
                     graph.invoke({}, config, durability='sync')
                 self.assertEqual(graph.get_state(config).next, ('checks',))
-                for action in ('continue', 'fresh', 'escalate'):
-                    with self.subTest(action=action), self.assertRaisesRegex(
-                            Blocked, 'stopped after it \\(next: checks\\).*correct the cause.*then use plain resume, '
-                                     'without --recovery-action'):
-                        graph_recovery_action(engine, graph, config, action, diagnosis=DIAGNOSIS)
                 # Back at the worker boundary for a new call: the last recorded call returned.
                 graph.update_state(config, {'invocation_id': 'not-dispatched', 'next_node': 'worker'}, as_node='ready')
                 with self.assertRaisesRegex(Blocked, 'the last worker call returned; reconcile it with plain resume'):
@@ -226,6 +221,37 @@ class GraphRecoveryTests(ProjectTest):
                 with self.assertRaisesRegex(Blocked, 'last worker call is live or uncertain, so inspect its process and saved session'):
                     graph_recovery_action(engine, graph, config, 'fresh', diagnosis=DIAGNOSIS)
         self.assertEqual(calls, ['worker', 'worker'])
+
+    def test_recovery_after_unchanged_checkpoint_correction_dispatches_diagnosis(self):
+        project, prompts = self.project, []
+        class Adapter:
+            def __init__(self, *_args, **_kwargs): self.saved_session = None
+            def prompt(self, prompt, **kwargs):
+                prompts.append(prompt)
+                self.saved_session = self.opened_session = {'id': 'saved', 'file': '/fixture/saved'}
+                kwargs['claim']('owned.txt')
+                # The first two calls leave a trailing space, so `git diff --check` fails the checkpoint.
+                (project/'owned.txt').write_text('fixed\n' if DIAGNOSIS in prompt else 'worker \n')
+                return 'complete'
+        contract = admit([{'id': 'one', 'description': 'parser', 'owned_paths': ['owned.txt']}])
+        config = {'configurable': {'thread_id': 'checkpoint-stop'}}
+        with Authority(project) as owner:
+            owner.store.start('checkpoint-stop', self.base, contract=contract, executor=EXECUTOR)
+            engine = Engine(owner, 'checkpoint-stop', contract, EXECUTOR, adapter=Adapter, resume=True)
+            with graph_saver(owner) as saver:
+                graph = task_graph(engine, saver)
+                with self.assertRaisesRegex(Blocked, 'checkpoint remains unchanged.*owned.txt:1: trailing whitespace'):
+                    graph.invoke({}, config, durability='sync')
+                self.assertEqual(graph.get_state(config).next, ('checkpoint',))
+                (project/'owned.txt').write_text('outside edit\n')
+                with self.assertRaisesRegex(Blocked, 'returned worker effects drifted'):
+                    graph_recovery_action(engine, graph, config, 'continue', diagnosis=DIAGNOSIS)
+                (project/'owned.txt').write_text('worker \n')
+                graph_recovery_action(engine, graph, config, 'continue', diagnosis=DIAGNOSIS)
+                self.assertIn('one', owner.store.completed_checkpoints('checkpoint-stop'))
+        self.assertEqual(len(prompts), 3)
+        self.assertIn('trailing whitespace', prompts[2])
+        self.assertEqual(git(project, 'show', 'HEAD:owned.txt'), b'fixed\n')
 
     def test_effect_drift_and_unknown_diagnosis_stop_before_dispatch(self):
         calls, project = [], self.project

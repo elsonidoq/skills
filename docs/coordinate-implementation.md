@@ -731,6 +731,10 @@ Select the action from the failure point. A refused action names the one that ap
 - The worker returned and a later stage stopped, such as a failed required check: correct the
   cause first (for example a defect outside the task's owned paths), then plain `resume` without
   `--recovery-action`. An unchanged failure stops again.
+- The worker returned, then a required check or the checkpoint stopped after an unchanged
+  correction, and the cause is in the worker's own bytes: `continue` (or `fresh`/`escalate`) with
+  the diagnosis. Do not edit those bytes yourself; changed bytes refuse the action. The worker
+  applies the diagnosis and the runner reruns the checks before the checkpoint.
 - A worker question is pending: plain `resume` without `--recovery-action`.
 - The last worker call is live or uncertain: inspect its process and saved session first.
 

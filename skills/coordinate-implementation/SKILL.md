@@ -99,7 +99,9 @@ that work. Do not add a risk schema, scoring, admission checklist, or parent ack
   retained `implementation_fallback`. Neither needs renewed routine operational approval.
   Select by failure point: worker failed without a session → `fresh`; worker failed with a saved
   session → `continue`; worker returned and a later stage stopped (such as a failed required check)
-  → correct the cause, then plain `resume`; a question is pending → plain `resume`. A refused action
+  → correct the cause, then plain `resume`; a check or checkpoint stopped after an unchanged
+  correction and the cause is in the worker's own unchanged bytes → `continue` with the diagnosis;
+  a question is pending → plain `resume`. A refused action
   names the one that applies.
   For an explicitly failed offline verification with no write scope, the [source CLI guide](../../docs/coordinate-implementation.md#coordinator-selected-worker-recovery) documents `fresh --target-head COMMIT` for an inspected direct-child repair, not acceptance of old proof.
   The parent start tool accepts the equivalent `recovery_action` and `diagnosis` fields with `resume: true`.

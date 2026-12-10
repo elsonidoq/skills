@@ -809,12 +809,36 @@ def graph_recovery_action(engine, graph, config, action, *, diagnosis=None, targ
     if snapshot.interrupts:
         raise Blocked('graph recovery needs the failed worker boundary, but a worker question is pending; '
                       'answer it with plain resume, without --recovery-action')
+    rows = list(store.db.execute("SELECT state,details FROM execution_history WHERE run_id=? AND task_id=? AND kind='worker_invocation' ORDER BY seq", (run, task_id)))
+    if (tuple(snapshot.next) in (('checks',), ('checkpoint',)) and target_head is None and rows
+            and rows[-1]['state'] == 'returned' and state.get('chain')
+            and json.loads(rows[-1]['details']).get('invocation_id') == state['chain'][-1]):
+        # A worker returned, then a required check or the checkpoint stopped after an
+        # unchanged correction. The coordinator gives the diagnosis; a worker applies it.
+        returned = json.loads(rows[-1]['details'])
+        task = next(item for item in engine.contract['tasks'] if item['id'] == task_id)
+        selected = returned['paths'] + returned['artifacts']
+        value = {'head': returned['head'], 'paths': selected, 'source_state': returned['source_state'],
+                 'index_state': returned['index_state']}
+        if (not _head_matches(engine, value['head'], task) or
+                Engine._repair_source_state(project, selected) != value['source_state'] or
+                Engine._repair_index_state(project, selected) != value['index_state']):
+            raise Blocked('returned worker effects drifted; restore the worker bytes or use external recovery')
+        failure = {'invocation_id': returned['invocation_id'], 'session': returned.get('session'), 'effects': value,
+                   'error': 'stopped at ' + snapshot.next[0] + ' after an unchanged scoped correction'}
+        if state.get('correction_id'):
+            found = [json.loads(row['details']) for row in store.db.execute(
+                "SELECT details FROM execution_history WHERE run_id=? AND task_id=? AND kind='graph_correction' AND state='recorded'",
+                (run, task_id))]
+            found = [facts['failure'] for facts in found if facts.get('id') == state['correction_id']]
+            if len(found) == 1:
+                failure['error'] += ': ' + canonical(found[0])
+        return _dispatch_recovery(engine, graph, config, state, task_id, action, diagnosis, failure)
     if tuple(snapshot.next) != ('worker',):
         raise Blocked('graph recovery needs the failed worker boundary, but the run stopped after it (next: ' +
                       (', '.join(snapshot.next) or 'none') + '), for example at a failed required check; '
                       'correct the cause (for example a defect outside the task\'s owned paths), then use plain '
                       'resume, without --recovery-action, to rerun that stage')
-    rows = list(store.db.execute("SELECT state,details FROM execution_history WHERE run_id=? AND task_id=? AND kind='worker_invocation' ORDER BY seq", (run, task_id)))
     if rows and rows[-1]['state'] == 'returned':
         returned = json.loads(rows[-1]['details'])
         if target_head is not None:
@@ -840,6 +864,12 @@ def graph_recovery_action(engine, graph, config, action, *, diagnosis=None, targ
             Engine._repair_source_state(project, value['paths']) != value['source_state'] or
             Engine._repair_index_state(project, value['paths']) != value['index_state']):
         raise Blocked('failed worker effects drifted; inspect selected Git and source state before continuation')
+    return _dispatch_recovery(engine, graph, config, state, task_id, action, diagnosis, failure, target_head)
+
+
+def _dispatch_recovery(engine, graph, config, state, task_id, action, diagnosis, failure, target_head=None):
+    store, run = engine.authority.store, engine.run
+    predecessor, value = failure['invocation_id'], failure['effects']
     escalations = list(store.db.execute("SELECT state FROM execution_history WHERE run_id=? AND task_id=? AND kind='implementation_escalation' ORDER BY seq", (run, task_id)))
     if escalations and escalations[-1]['state'] != 'completed':
         raise Blocked('implementation escalation is unresolved; stop and notify the owner; owner direction required')
