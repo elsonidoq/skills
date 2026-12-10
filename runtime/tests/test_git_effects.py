@@ -32,6 +32,13 @@ class FocusedCheckpointTests(ProjectTest):
         self.assertEqual((self.project/'undeclared.log').read_text(), 'ignored by checkpoint\n')
         self.assertNotIn('web/dist/app.js', git(self.project, 'show', '--name-only', '--format=', 'HEAD').decode())
 
+    def test_whitespace_check_failure_names_file_and_line(self):
+        f = self.focused(owned_paths=['owned.txt'])
+        f.claim('owned.txt')
+        self.write('owned.txt', 'fixed \n')
+        with self.assertRaisesRegex(Blocked, r'git diff: owned\.txt:1: trailing whitespace'):
+            f.checkpoint()
+
     def test_repeated_source_claims_allow_task_edits_and_focused_checkpoint(self):
         f = self.focused(owned_paths=['owned.txt', 'new.txt'])
         for name in ('owned.txt', 'new.txt'):

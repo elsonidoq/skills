@@ -48,7 +48,9 @@ def git(project, *args):
         raise Blocked('ambient Git authority override; unset it before operating on this project')
     result = subprocess.run(["git", "--no-optional-locks", "-C", str(project), *args], capture_output=True)
     if result.returncode:
-        raise Blocked("Git operation failed: " + result.stderr.decode(errors="replace"))
+        # Some commands, such as `git diff --check`, report findings on stdout only.
+        detail = (result.stderr.strip() or result.stdout.strip()).decode(errors="replace")
+        raise Blocked("Git operation failed: git " + args[0] + ": " + (detail or "exit " + str(result.returncode)))
     return result.stdout
 
 def execution_schema(db):
