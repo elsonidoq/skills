@@ -741,30 +741,29 @@ Select the action from the failure point. A refused action names the one that ap
 Existing runs retain
 their launch configuration: no fallback is inferred from a later file change or reviewer profile.
 
-**Fresh offline verification at a repaired commit (source CLI only).** Inspect the failed call,
+**Fresh verification at a repaired commit (source CLI only).** Inspect the failed call,
 its effects, and the repair diff. If the call explicitly returned `failed`, the task has
 `owned_paths: []` with no outputs, handoffs or retained writes, and the inspected repair is
-current HEAD with the failed revision as its only parent, select it by full SHA:
+current HEAD and a linear descendant of the failed revision (each commit after it has one parent, which is the commit before it; no merge), select it by full SHA:
 
 ```sh
 scripts/coordinate-implementation resume --project /absolute/project --run RETAINED_RUN \
   --recovery-action fresh --target-head "$INSPECTED_FULL_SHA" \
-  --diagnosis 'The failed local check settled without external effects. The inspected repair corrects its fixture; rerun the full offline verification.'
+  --diagnosis 'The failed check settled without unrecorded external effects. The inspected repair corrects its fixture; rerun the full verification.'
 ```
 
-Explain the inspected cause and correction, why the attempt was offline, and why no external
-effects remain. No particular wording proves those facts. This is not a transfer, an owner
+Explain the inspected cause and correction, and why no external effects remain. No particular wording proves those facts. This is not a transfer, an owner
 receipt or a grant for paid, security, data or external actions. Git drift on delivery, repair,
 owned paths or literal inputs in the verifier's `paths` list blocks this attempt. Preserve unrelated dirty work.
 Inspect any other actual check inputs yourself; the runner does not trace dependencies.
-The new attempt uses the original executor, manual gates and required checks. Ordinary offline commands need no repeat approval; no project edit is
+The new attempt uses the original executor, caps, manual gates and required checks. This route grants no paid or external authority. No project edit is
 authorized. Only a new result and passing checks can release dependents. The verifier's
 no-change checkpoint does not claim the repair commit. Final review keeps the original range.
 If interrupted after pinning, inspect the attempt and use plain `resume` to reconcile it;
 do not select another target to replay a returned call. Failure finalization leaves optional
 metrics uncommitted while verification is pinned, so telemetry cannot move its target. On
 reopen those bytes are not adopted. If the pinned worker explicitly returns `failed`, a new
-inspected direct child of that failed revision can be selected with the same explicit action.
+inspected linear descendant of that failed revision can be selected with the same explicit action.
 This does not apply to a failed runner check. Plain resume never selects a new target.
 
 If implementation escalation fails—including an unsuccessful worker return, required check or

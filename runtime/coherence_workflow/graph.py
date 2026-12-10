@@ -225,9 +225,9 @@ def _verify_target(engine, state, target=None):
         raise Blocked('verification target differs from HEAD; inspect the pinned repair revision before continuation')
     saved = engine.authority.store.input(engine.run)
     paths = set()
-    for base in (saved['review_base'], target + '^'):
-        changed = git(project, 'diff', '--no-renames', '--name-only', '-z', base, target)
-        paths.update(os.fsdecode(raw) for raw in changed.split(b'\0') if raw)
+    # review_base is an ancestor of every failed head, so this range covers failed_head..target.
+    changed = git(project, 'diff', '--no-renames', '--name-only', '-z', saved['review_base'], target)
+    paths.update(os.fsdecode(raw) for raw in changed.split(b'\0') if raw)
     for task in engine.contract['tasks']:
         for key in (('owned_paths', 'paths') if task['id'] == state['task_id'] else ('owned_paths',)):
             values = task.get(key)
@@ -745,9 +745,17 @@ def _validate_verification_retry(engine, state, status, failure, target_head):
             or value != {'head': state['baseline'], 'paths': [], 'source_state': {}, 'index_state': {}}):
         raise Blocked('verification needs explicit empty owned_paths and no write effects; inspect the task and retained claims')
     _verify_target(engine, state, target_head)
-    parents = git(project, '--no-replace-objects', 'rev-list', '--parents', '-1', target_head).decode().split()
-    if parents != [target_head, value['head']]:
-        raise Blocked('verification target must be a direct single-parent repair; inspect the failed revision and HEAD')
+    rows = git(project, '--no-replace-objects', 'rev-list', '--parents', '--reverse',
+               value['head'] + '..' + target_head).decode().splitlines()
+    previous = value['head']
+    for row in rows:
+        commit, *parents = row.split()
+        if parents != [previous]:
+            break
+        previous = commit
+    if not rows or previous != target_head:
+        raise Blocked('verification target must be a linear descendant of the failed revision (every commit has one parent, no merges); '
+                      'inspect the failed revision and HEAD, then pass the full SHA of a commit on that line')
     with question_scope(task_id=task_id, purpose='manual_gate'):
         manual_gates(task, engine.question)
 

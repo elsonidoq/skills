@@ -336,7 +336,7 @@ def main(argv=None):
         if command == 'resume':
             sub.add_argument('--recovery-action', choices=('continue', 'fresh', 'escalate'),
                              help='coordinator-selected inspected continuation of the unfinished task')
-            sub.add_argument('--target-head', type=_commit_id, metavar='COMMIT', help='full inspected direct-child commit for fresh offline verification')
+            sub.add_argument('--target-head', type=_commit_id, metavar='COMMIT', help='full inspected commit, a linear descendant of the failed revision, for fresh verification of an owned_paths: [] task')
             sub.add_argument('--diagnosis', help='inspected cause and targeted correction; not renewed owner consent')
         if command == 'recover-task':
             sub.add_argument('--recovery', required=True, help='JSON exact external same-task completion transfer; see operating guide')

@@ -347,6 +347,10 @@ class GraphRecoveryTests(ProjectTest):
             failed_head = head()
             before = owner.store.completed_checkpoints(run)
             failures = events('worker_invocation', 'failed')
+            if case == 'two commits':
+                self.write('memory.md', 'coordinator note')
+                git(project, 'add', '--', 'memory.md')
+                git(project, 'commit', '-qm', 'memory note', '--', 'memory.md')
             self.write('other.txt', 'broken' if case in ('check failure', 'second repair') else 'fixed')
             if metrics:
                 self.write('.gitignore', '.coherence/workflow/\n')
@@ -359,6 +363,18 @@ class GraphRecoveryTests(ProjectTest):
                     return graph_recovery_action(runner, graph, config, 'fresh', diagnosis=reason, target_head=commit)
                 if case == 'undeclared':
                     with self.assertRaisesRegex(Blocked, 'explicit empty owned_paths'): retry(target)
+                    self.assertEqual(calls, ['producer', 'verify'])
+                    return
+                if case == 'not linear':
+                    git(project, 'switch', '-q', '--detach', failed_head + '^')
+                    self.write('side.txt', 'side')
+                    git(project, 'add', '--', 'side.txt')
+                    git(project, 'commit', '-qm', 'sibling of failed revision', '--', 'side.txt')
+                    with self.assertRaisesRegex(Blocked, 'linear descendant'): retry(head())
+                    git(project, 'switch', '-q', '--detach', failed_head)
+                    git(project, 'commit', '-qm', 'side commit', '--allow-empty')
+                    git(project, 'merge', '-q', '--no-ff', '-m', 'merge repair', target)
+                    with self.assertRaisesRegex(Blocked, 'linear descendant'): retry(head())
                     self.assertEqual(calls, ['producer', 'verify'])
                     return
                 # A verification task proves one exact HEAD: a new commit needs a pinned target.
@@ -388,7 +404,6 @@ class GraphRecoveryTests(ProjectTest):
                     self.write('other.txt', 'next repair')
                     with self.assertRaisesRegex(Blocked, 'uncommitted changes'): retry(target)
                     git(project, 'commit', '-qm', 'later fixture revision', '--', 'other.txt')
-                    with self.assertRaisesRegex(Blocked, 'direct single-parent'): retry(head())
                     git(project, 'switch', '--detach', target)
                     (project/'fixtures').mkdir()
                     self.write('fixtures/new', 'new check input')
@@ -461,6 +476,8 @@ class GraphRecoveryTests(ProjectTest):
 
     def test_explicit_second_repair_after_pinned_worker_fails(self): self.verification_retry('second repair')
     def test_fresh_verification_at_repair_commit(self): self.verification_retry('pass')
+    def test_fresh_verification_at_two_commit_linear_repair(self): self.verification_retry('two commits')
+    def test_fresh_verification_refuses_merge_or_non_descendant_target(self): self.verification_retry('not linear')
     def test_pinned_interruption_leaves_real_metrics_uncommitted_on_reopen(self): self.verification_retry('metrics interruption')
     def test_target_verification_needs_empty_ownership(self): self.verification_retry('undeclared')
     def test_pinned_no_change_intent_reopens_without_replay(self): self.verification_retry('checkpoint interruption')
