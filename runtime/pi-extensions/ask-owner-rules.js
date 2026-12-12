@@ -1,6 +1,6 @@
 // Global rules for when and how the agent asks the owner through ask_user.
 // The rules text lives in ask-owner-rules.md next to the real path of this file.
-//   - Every run: the "Reminder" section replaces the ask_user prompt guidelines.
+//   - Every run with ask_user: the "Reminder" section replaces the ask_user prompt guidelines.
 //   - First ask_user call while the full rules are not in the context (new session or
 //     after compaction; a resumed session keeps them): block it and return the full rules.
 //   - Sessions without ask_user get nothing (for example subagents).

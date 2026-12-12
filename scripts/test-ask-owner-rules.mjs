@@ -29,7 +29,7 @@ const call = (entries) => {
 const blockedEntry = (reason) => ({type: 'message', message: {role: 'toolResult', toolName: 'ask_user',
   isError: true, content: [{type: 'text', text: reason}]}});
 
-// First call (new session, restart, or after compaction): blocked with full rules.
+// First call (new session, or after compaction removed the rules): blocked with full rules.
 const first = call([{type: 'message', message: {role: 'user', content: 'hi'}}]);
 assert.equal(first.result.block, true);
 assert(first.result.reason.startsWith(mod.MARKER));
