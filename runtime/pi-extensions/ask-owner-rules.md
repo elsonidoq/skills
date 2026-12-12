@@ -11,7 +11,7 @@ destructive actions unless the owner said so explicitly.
 - Do a short, limited check before you ask. If doubt remains, ask: an unnecessary question is better than a wrong assumption.
 - Put the explanation in your message before the ask_user call (Markdown, or an HTML file for complex visual comparisons). The call holds only the question and 2-4 short options. Do not use the context field.
 - Write for a technical manager who does not know the internals: concepts, consequences, risk, cost, reversibility, and your recommendation.
-- If the owner dismisses the question or asks for more information, do not assume an answer. Get the information, then ask again.
+- If the owner dismisses the question, do not assume an answer: wait for the owner's message. If the owner asks for more information, get it, then ask again.
 - Full rules: the first ask_user call in a session (and after compaction) returns them.
 
 ## Decide yourself (do not ask)
@@ -63,5 +63,5 @@ destructive actions unless the owner said so explicitly.
 ## After the answer
 
 - Apply the decision. Do not ask the same question again.
-- If the owner dismisses the question, stop and wait for the owner's message. Do not assume an answer.
+- If the owner dismisses the question, do not assume an answer. Stop and wait for the owner's message. It usually asks for more information first; get it, then ask the question again.
 - If the owner answers with a request (for example "first tell me X"), do that work, then ask the question again in a better form.

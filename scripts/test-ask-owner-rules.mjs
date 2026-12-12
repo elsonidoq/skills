@@ -19,7 +19,7 @@ handlers.before_agent_start({systemPromptOptions: opts});
 assert.deepEqual(opts.toolGuidelines.ask_user, bullets);
 const noTool = {selectedTools: ['bash'], toolGuidelines: {}, promptGuidelines: ['x']};
 handlers.before_agent_start({systemPromptOptions: noTool});
-assert.deepEqual(noTool.promptGuidelines, ['x', ...bullets]);
+assert.deepEqual(noTool, {selectedTools: ['bash'], toolGuidelines: {}, promptGuidelines: ['x']});
 
 const call = (entries) => {
   const event = {toolName: 'ask_user', input: {question: 'Q?', allowFreeform: false}};
@@ -34,6 +34,11 @@ const first = call([{type: 'message', message: {role: 'user', content: 'hi'}}]);
 assert.equal(first.result.block, true);
 assert(first.result.reason.startsWith(mod.MARKER));
 assert(first.result.reason.includes('## Ask the owner (must ask)'));
+
+// The marker text inside other output (a file read, grep) does not count.
+const readOutput = {type: 'message', message: {role: 'toolResult', toolName: 'read',
+  content: [{type: 'text', text: first.result.reason}]}};
+assert.equal(call([readOutput]).result.block, true);
 
 // Later call, full rules in context: passes, free-form on, inline.
 const later = call([blockedEntry(first.result.reason)]);
@@ -52,7 +57,7 @@ assert.equal(handlers.tool_call({toolName: 'bash', input: {}}, {sessionManager: 
 const answered = handlers.tool_result({toolName: 'ask_user', content: [{type: 'text', text: 'A'}], details: {cancelled: false}});
 assert.match(answered.content.at(-1).text, /full rules/);
 const dismissed = handlers.tool_result({toolName: 'ask_user', content: [{type: 'text', text: 'User cancelled the question'}], details: {cancelled: true}});
-assert.match(dismissed.content.at(-1).text, /Do not assume an answer/);
+assert.match(dismissed.content.at(-1).text, /Do not assume an answer.*wait.*ask again/s);
 
 // install.sh links the extension and filters only the pi-ask-user skill (idempotent).
 import os from 'node:os';

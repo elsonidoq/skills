@@ -59,6 +59,8 @@ as the `ask_user` guidelines. The first `ask_user` call of a session (and the fi
 compaction) is blocked and returns the full rules; later calls go through with free-form
 answers and inline display. The installer filters the `pi-ask-user` package skill, whose
 wider "always ask" guidance conflicts with these rules; the `ask_user` tool stays loaded.
+Known limit: the package's tool description still suggests the `context` field; the rules
+tell the agent not to use it, but an extension cannot change that description.
 Check: `node scripts/test-ask-owner-rules.mjs`.
 
 ### Coherence role activation
