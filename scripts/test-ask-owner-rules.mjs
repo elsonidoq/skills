@@ -28,6 +28,11 @@ const event = {toolName: 'ask_user', input: {question: 'Q?', allowFreeform: fals
 assert.equal(handlers.tool_call(event), undefined);
 assert.equal(event.input.allowFreeform, true);
 assert.equal(event.input.displayMode, 'inline');
+// A call with context is stopped and the text is returned; empty context passes.
+const withContext = handlers.tool_call({toolName: 'ask_user', input: {question: 'Q?', context: 'Long **explanation**'}});
+assert.equal(withContext.block, true);
+assert.match(withContext.reason, /Markdown message[\s\S]*Long \*\*explanation\*\*$/);
+assert.equal(handlers.tool_call({toolName: 'ask_user', input: {question: 'Q?', context: '  '}}), undefined);
 const bash = {toolName: 'bash', input: {command: 'ls'}};
 handlers.tool_call(bash);
 assert.deepEqual(bash.input, {command: 'ls'});

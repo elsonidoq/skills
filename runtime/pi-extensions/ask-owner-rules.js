@@ -3,7 +3,9 @@
 //   - Every run with ask_user: the full rules go into the system prompt as the
 //     <ask_owner_rules> section (cached, kept after compaction), and one pointer line
 //     replaces the package's ask_user guidelines. Sessions without ask_user get nothing.
-//   - Every ask_user call: free-form answers on, inline display.
+//   - An ask_user call with `context` is stopped: the question screen shows that text
+//     without formatting, so the agent must post it as a Markdown message first.
+//   - Every other ask_user call: free-form answers on, inline display.
 //   - Dismissal: the result tells the agent not to assume an answer.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,6 +31,15 @@ export default function askOwnerRules(pi, {rulesPath = defaultRulesPath()} = {})
 
   pi.on('tool_call', (event) => {
     if (event.toolName !== TOOL) return;
+    const context = typeof event.input.context === 'string' ? event.input.context.trim() : '';
+    if (context) {
+      return {
+        block: true,
+        reason: 'This question was not shown to the owner. The question screen shows `context` without ' +
+          'formatting. Write this explanation as a formatted Markdown message, then call ask_user again ' +
+          'without `context`:\n\n' + context,
+      };
+    }
     event.input.allowFreeform = true;
     event.input.displayMode = 'inline';
   });
