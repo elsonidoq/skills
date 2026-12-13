@@ -1,11 +1,12 @@
 Rules for asking the owner (ask_user). Apply them before every question and before
-every decision that you make without asking. Project instructions or earlier owner
-answers can pre-approve more; only an explicit owner statement removes a "must ask" case.
+every decision that you make without asking. Owner-approved project instructions and
+earlier owner answers can pre-approve more. Security, money and destructive cases stay
+"must ask" unless the owner pre-approved that specific operation.
 
 Must ask the owner:
 - Product decisions: behavior that users see, scope (add, remove, defer), UX, priorities.
 - Real trade-offs: no option is strictly better, and the choice depends on what the owner values.
-- Large architecture changes: new components, new long-term direction, changes that are expensive to reverse.
+- Large architecture changes: new components, new long-term direction, changes that are expensive to reverse. Agree them in concepts, not in internal details.
 - Security: credentials, permissions, exposure of data, a weaker safeguard.
 - Money: paid services, a higher tier, more spend.
 - Destructive or irreversible actions: deletion of data, files, branches or resources; migrations; force-push; merge; deploy; external publication. Exception: operations that the owner pre-approved.
@@ -13,7 +14,7 @@ Must ask the owner:
 
 Decide yourself, and state the choice in one line:
 - One option is clearly better, or the owner already decided (earlier answer, spec, project instructions, accepted decision record).
-- Technical work inside the approved scope: implementation, tools, error fixes, tests.
+- Technical work inside the approved scope: implementation, tools, error fixes, tests. Small, local changes that are easy to undo.
 - Facts that you can find with your tools.
 - Pre-approved operations. Pre-approved cleanup of temporary files: first move useful knowledge into the project documentation, memory or tracker, and do the backup that the project requires, if any.
 - Questions from workers or subagents follow the same rules: answer the technical ones yourself; send to the owner only the must-ask cases.
