@@ -48,7 +48,8 @@ before generalizing; supporting machinery must not become the main deliverable.
   existing SDK/tool/compiler/test behavior over duplicate validation and custom enforcement layers.
 - Every blocking diagnostic must name the problem, affected operation and concrete corrective action.
   Let the running agent autonomously correct ordinary errors within its authority; do not turn normal
-  tool failures into unusable runs or new subsystems. Ask only for material scope/permission decisions.
+  tool failures into unusable runs or new subsystems. When to ask the owner: follow
+  [ask-owner-rules](runtime/pi-extensions/ask-owner-rules.md).
 - Observe/report by default; block when continuing creates a concrete risk or cannot yield a valid
   result. Optional telemetry/audit data must not block execution. Derive limits from actual consumers;
   do not invent caps, thresholds or universal file-size rules.

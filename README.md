@@ -54,10 +54,11 @@ require SpecKit; Standard retains its stage capability gates.
 `scripts/install.sh` links the global extension `runtime/pi-extensions/ask-owner-rules.js`
 into `~/.pi/agent/extensions/`. The rules text is
 [ask-owner-rules.md](runtime/pi-extensions/ask-owner-rules.md): when the agent must ask the
-owner and when it decides by itself, and how to ask. Every run gets the short "Reminder" section
-as the `ask_user` guidelines (only sessions that have `ask_user`). The first `ask_user` call of a session (and the first after
-compaction) is blocked and returns the full rules; later calls go through with free-form
-answers and inline display. The installer filters the `pi-ask-user` package skill, whose
+owner and when it decides by itself, and how to ask. In sessions that have `ask_user`, the
+rules go into the system prompt as the `<ask_owner_rules>` section (about 650 tokens, cached,
+kept after compaction), and one pointer line replaces the package's `ask_user` guidelines.
+Every `ask_user` call gets free-form answers and inline display; a dismissal tells the agent
+not to assume an answer. The installer filters the `pi-ask-user` package skill, whose
 wider "always ask" guidance conflicts with these rules; the `ask_user` tool stays loaded.
 Known limit: the package's tool description still suggests the `context` field; the rules
 tell the agent not to use it, but an extension cannot change that description.
