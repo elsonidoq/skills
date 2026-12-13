@@ -92,6 +92,42 @@ for role in coherence-producer coherence-reviewer; do
   ln -s "$source" "$destination" || fatal "cannot link role: $destination"
 done
 
+# Global ask_user rules extension (rules text: runtime/pi-extensions/ask-owner-rules.md).
+# It replaces the pi-ask-user skill's wider "always ask" guidance, so that skill is
+# filtered out of the pi-ask-user package entry; its ask_user tool stays loaded.
+ASK_RULES_SOURCE="$SUITE_DIR/runtime/pi-extensions/ask-owner-rules.js"
+ASK_RULES_LINK="$AGENT_DIR/extensions/ask-owner-rules.js"
+if [ -f "$ASK_RULES_SOURCE" ]; then
+  mkdir -p "$AGENT_DIR/extensions"
+  if ! { [ -L "$ASK_RULES_LINK" ] && [ "$(readlink "$ASK_RULES_LINK")" = "$ASK_RULES_SOURCE" ]; }; then
+    if [ -e "$ASK_RULES_LINK" ] || [ -L "$ASK_RULES_LINK" ]; then
+      fatal "ask-owner-rules installation blocked: preserved conflicting entry $ASK_RULES_LINK; remove or relink it, then re-run"
+    fi
+    ln -s "$ASK_RULES_SOURCE" "$ASK_RULES_LINK" || fatal "cannot link extension: $ASK_RULES_LINK"
+  fi
+  if [ -f "$SETTINGS" ]; then
+    python3 - "$SETTINGS" <<'PY' || fatal "cannot filter the pi-ask-user skill in $SETTINGS; set its package entry to {\"source\": ..., \"skills\": []} manually"
+import json, sys
+path = sys.argv[1]
+with open(path) as f:
+    settings = json.load(f)
+changed = False
+for i, entry in enumerate(settings.get("packages", [])):
+    source = entry if isinstance(entry, str) else entry.get("source", "")
+    if source.startswith("npm:pi-ask-user") and (isinstance(entry, str) or entry.get("skills") != []):
+        settings["packages"][i] = {**({} if isinstance(entry, str) else entry), "source": source, "skills": []}
+        changed = True
+if changed:
+    with open(path, "w") as f:
+        json.dump(settings, f, indent=2)
+        f.write("\n")
+    print("==> filtered the pi-ask-user skill (ask-owner-rules replaces it)")
+PY
+  fi
+else
+  warn "ask-owner-rules extension missing: $ASK_RULES_SOURCE — not installed"
+fi
+
 # ---- 5. Static validation -----------------------------------------------------
 info "running suite lint"
 "$SUITE_DIR/scripts/check-skills-lint.sh" || fatal "suite lint failed"

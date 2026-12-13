@@ -15,11 +15,11 @@ substitute or store secrets, completed-work inventories or fabricated knowledge.
 - **Action:** Routine task transitions/completions and steering-status updates must not wake the parent agent or require acknowledgment. Only agent questions and terminal workflow completion, whether success or error, should trigger a parent turn.
 - **Provenance:** Explicit current owner feedback in the T005 implementation launch conversation; guidance is recorded verbatim, not inferred from historical evidence.
 
-### Routine technical decisions and review scope
+### Correction-only review scope
 
-- **Trigger:** Resolving implementation trade-offs or continuing review of a corrected change.
-- **Action:** Handle routine technical decisions autonomously; ask the owner only for product decisions or material scope creep. Preserve mandatory explicit permission gates rather than treating this preference as consent. When the owner requests correction-only review, assess the correction and affected behavior instead of re-reviewing areas already confirmed correct.
-- **Provenance:** Explicit owner direction in the workflow-monitor implementation conversation: “Do not ask me again about these decisions,” clarified as “Only product or scope creepy”; later, “yes, but do not re-review what it has already reviewed and confirmed it's correctness.”
+- **Trigger:** Continuing review of a corrected change.
+- **Action:** When the owner requests correction-only review, assess the correction and affected behavior instead of re-reviewing areas already confirmed correct. When to ask the owner is owned by the global [ask-owner rules](../runtime/pi-extensions/ask-owner-rules.md), not by this entry.
+- **Provenance:** Explicit owner direction in the workflow-monitor implementation conversation: “yes, but do not re-review what it has already reviewed and confirmed it's correctness.” The earlier “ask only for product or scope” direction from the same conversation was moved into the global ask-owner rules on the owner's instruction “Trim it” (2026-12-13, ask-owner-rules session).
 
 ### Routine repair authorization
 

@@ -49,6 +49,22 @@ readiness, automatic retry or destructive rollback. Other missing runtime prereq
 are reported, not installed by initialization. TinySpec/direct tasking still does not
 require SpecKit; Standard retains its stage capability gates.
 
+### Rules for asking the owner
+
+`scripts/install.sh` links the global extension `runtime/pi-extensions/ask-owner-rules.js`
+into `~/.pi/agent/extensions/`. The rules text is
+[ask-owner-rules.md](runtime/pi-extensions/ask-owner-rules.md): when the agent must ask the
+owner and when it decides by itself, and how to ask. In sessions that have `ask_user`, the
+rules go into the system prompt as the `<ask_owner_rules>` section (about 950 tokens, cached,
+kept after compaction), and one pointer line replaces the package's `ask_user` guidelines.
+Every `ask_user` call gets free-form answers and inline display; a dismissal tells the agent
+not to assume an answer. The installer filters the `pi-ask-user` package skill, whose
+wider "always ask" guidance conflicts with these rules; the `ask_user` tool stays loaded.
+The package's tool description still suggests the `context` field, which the question
+screen shows without formatting; the extension stops such calls and returns the text, so the
+agent posts it as a Markdown message and asks again.
+Check: `node scripts/test-ask-owner-rules.mjs`.
+
 ### Coherence role activation
 
 `scripts/install.sh` links `roles/coherence-producer.md` and `roles/coherence-reviewer.md`
