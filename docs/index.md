@@ -11,6 +11,7 @@ do not duplicate contracts or turn closeout into a repository-wide audit.
 | Suite runtime prerequisites and saved planning-assignment requirements | [REQUIREMENTS.md](../REQUIREMENTS.md) |
 | User-facing suite setup and workflow entry points | [README.md](../README.md) |
 | Global repository policy and portability constraints | [AGENTS.md](../AGENTS.md) |
+| When and how agents ask the owner (global, all projects) | [Ask-owner rules](../runtime/pi-extensions/ask-owner-rules.md), loaded by the global extension; setup in [README](../README.md#rules-for-asking-the-owner) |
 | Project development principles and constitution amendments | [Project Constitution](../.specify/memory/constitution.md) |
 | A skill's operational contract | Its `skills/<name>/SKILL.md`; shared brainstorming and task semantics belong to the shared owners linked below |
 | Validation guidance | [README validation](../README.md#validation-and-documentation) |
