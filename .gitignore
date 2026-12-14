@@ -31,3 +31,6 @@ workflow_monitor/web/test-results/
 # Paseo plugin sources track their manifest and lockfile; node_modules/ stays ignored.
 !paseo_plugins/*/package.json
 !paseo_plugins/*/package-lock.json
+
+# Local scratch evidence; never tracked.
+.local/
