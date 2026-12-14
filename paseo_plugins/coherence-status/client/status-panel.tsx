@@ -13,7 +13,8 @@ function stateColor(state: string, colors: PluginTheme["colors"]): string {
   if (state === "complete") return colors.statusSuccess;
   if (state === "running") return colors.accent;
   if (state === "failed") return colors.statusDanger;
-  if (state === "interrupted") return colors.statusWarning;
+  if (state === "interrupted" || state === "rejected") return colors.statusWarning;
+  if (state === "approved") return colors.statusSuccess;
   return colors.foregroundMuted;
 }
 
@@ -57,6 +58,19 @@ export function WorkflowStatusPanel({ theme, layout, workspaceId }: PluginWorksp
   );
 
   const data = query.data;
+  const row = (key: string, label: string, state: string, startedAt: number | null) => {
+    const color = stateColor(state, theme.colors);
+    return (
+      <View key={key} style={styles.row}>
+        <View style={[styles.dot, { backgroundColor: color }]} />
+        <Text numberOfLines={1} style={styles.taskId}>
+          {label}
+        </Text>
+        <Text style={[styles.state, { color }]}>{state}</Text>
+        <Text style={styles.time}>{formatStart(startedAt)}</Text>
+      </View>
+    );
+  };
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.header}>
@@ -74,19 +88,8 @@ export function WorkflowStatusPanel({ theme, layout, workspaceId }: PluginWorksp
         </Text>
       ) : null}
       {data?.message ? <Text style={styles.muted}>{data.message}</Text> : null}
-      {data?.tasks.map((task) => {
-        const color = stateColor(task.state, theme.colors);
-        return (
-          <View key={task.taskId} style={styles.row}>
-            <View style={[styles.dot, { backgroundColor: color }]} />
-            <Text numberOfLines={1} style={styles.taskId}>
-              {task.taskId}
-            </Text>
-            <Text style={[styles.state, { color }]}>{task.state}</Text>
-            <Text style={styles.time}>{formatStart(task.startedAt)}</Text>
-          </View>
-        );
-      })}
+      {data?.tasks.map((task) => row(`task:${task.taskId}`, task.taskId, task.state, task.startedAt))}
+      {data?.reviews.map((review, index) => row(`review:${index}`, review.label, review.state, review.startedAt))}
     </ScrollView>
   );
 }

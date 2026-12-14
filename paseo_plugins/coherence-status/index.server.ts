@@ -7,7 +7,7 @@ export default function contribute(server: PluginServerContext) {
     const workspace = await paseo.workspaces.ref(workspaceId).refresh();
     const directory = workspace?.workspaceDirectory ?? workspace?.projectRootPath;
     if (!directory) {
-      return { run: null, tasks: [], message: `Unknown workspace ${workspaceId}.` };
+      return { run: null, tasks: [], reviews: [], message: `Unknown workspace ${workspaceId}.` };
     }
     return readWorkflowStatus(directory);
   });

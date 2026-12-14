@@ -426,7 +426,8 @@ process is still alive. Use `coordinate-implementation status` for detailed JSON
 #### In Paseo
 
 The Paseo plugin in `paseo_plugins/coherence-status/` shows the same task states, plus each
-task's start time, on desktop and mobile. Install it once from a retained suite checkout, not a
+task's start time, on desktop and mobile. After the tasks, it adds one row for each final
+reviewer and fixer agent in start order (Review 1, Fix 1, Review 2, ...), with its state and start time. Install it once from a retained suite checkout, not a
 disposable worktree, because Paseo loads a directory plugin from its source path:
 
 ```sh

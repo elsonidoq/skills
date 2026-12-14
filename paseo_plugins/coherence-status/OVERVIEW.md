@@ -1,5 +1,9 @@
 Shows the status of the Coherence workflow in the current workspace: each task, its state
 (pending, running, complete, failed or interrupted) and the time it started.
+After the tasks, it shows one row for each final reviewer and fixer agent, in the order they
+started (Review 1, Fix 1, Review 2, ...). A new row appears when the next agent starts. A
+reviewer shows running, approved, rejected, failed or interrupted; a fixer shows running,
+complete, rejected, failed or interrupted.
 
 Tap the "Workflow" pill in the composer bar, beside Tasks and Subagents. The pill appears only
 in workspaces that have a Coherence workflow run. You can also select "Show workflow status"
