@@ -46,6 +46,21 @@ class PackagingTests(unittest.TestCase):
             self.assertEqual(command.read_text(), 'foreign command\n')
             self.assertFalse(prefix.exists(), 'conflicts must stop before downloads or installation')
 
+    def test_wrong_python_version_stops_before_installation(self):
+        with tempfile.TemporaryDirectory(prefix='coherence-wrong-python-') as directory:
+            home = Path(directory)
+            python = home / 'python-not-312'
+            python.write_text('#!/bin/sh\nexit 1\n')
+            python.chmod(0o700)
+            prefix = home / 'runtime'
+            result = subprocess.run([str(ROOT/'scripts/install-workflow.sh'), '--prefix', str(prefix),
+                                     '--allow-network'],
+                                    env=dict(os.environ, HOME=str(home), PYTHON=str(python)),
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn('Python 3.12 required', result.stderr)
+            self.assertFalse(prefix.exists(), 'a wrong Python must stop before downloads or installation')
+
     def test_global_install_links_bridge_outside_project_discovery(self):
         with tempfile.TemporaryDirectory(prefix='coherence-global-bridge-') as directory:
             home = Path(directory)
@@ -55,6 +70,7 @@ class PackagingTests(unittest.TestCase):
             # with no downloads, package installs or changes to the user's home.
             python = bin_dir / 'python3'
             python.write_text('''#!/bin/sh
+if [ "$1" = -c ]; then exit 0; fi
 mkdir -p "$3/bin"
 printf '#!/bin/sh\\nif [ "$1" = -c ]; then printf "%%s\\\\n" "$TEST_HOST"; fi\\n' > "$3/bin/python"
 chmod +x "$3/bin/python"
@@ -69,13 +85,14 @@ chmod +x "$3/bin/python"
                                      '--allow-network', '--global'],
                                     env=dict(os.environ, HOME=str(home), PI_CODING_AGENT_DIR=str(agent),
                                              PATH=str(bin_dir) + os.pathsep + os.environ['PATH'],
-                                             TEST_HOST=str(home/'host')),
+                                             PYTHON=str(python), TEST_HOST=str(home/'host')),
                                     capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             bridge = agent / 'extensions/coordinate-implementation-bridge.js'
             self.assertEqual(bridge.readlink(), ROOT/'runtime/pi-extensions/coordinate-implementation-bridge.js')
             self.assertTrue(bridge.is_file())
-            self.assertEqual((home / '.local/bin/coherence-status').readlink(), prefix / 'bin/coherence-status')
+            # The installer resolves the prefix parent (npm ci fails across symlinks such as macOS /var).
+            self.assertEqual((home / '.local/bin/coherence-status').readlink(), prefix.parent.resolve() / prefix.name / 'bin/coherence-status')
             self.assertFalse((ROOT/'.pi/extensions/coordinate-implementation-bridge.js').exists())
 
     def test_actual_entry_help_from_unrelated_directory(self):

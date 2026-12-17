@@ -913,7 +913,12 @@ For explicitly authorized global activation, add `--global`:
 scripts/install-workflow.sh --prefix "$HOME/.local/share/coherence-workflow" --allow-network --global
 ```
 
-Choose a new absolute prefix. This installs an isolated Python/SDK runtime and creates three links:
+Choose a new absolute prefix. The installer needs Python 3.12, because `runtime/requirements.lock`
+pins Python 3.12 wheels for Linux x86_64 and macOS arm64. It uses `python3.12` when it is on PATH,
+else `python3`. To use a different interpreter, set `PYTHON=/path/to/python3.12`. With a different
+version, the installer stops before it makes changes.
+
+This installs an isolated Python/SDK runtime and creates three links:
 
 - `~/.local/bin/coordinate-implementation`
 - `~/.local/bin/coherence-status`

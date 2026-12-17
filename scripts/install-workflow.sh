@@ -13,6 +13,10 @@ case "$PREFIX" in /*) ;; *) echo 'prefix must be absolute' >&2; exit 2;; esac
 if [ -e "$PREFIX" ] || [ -L "$PREFIX" ]; then
   echo 'existing/foreign prefix preserved; select a new isolated directory' >&2; exit 2
 fi
+# npm ci fails when --prefix crosses a symlink (macOS /tmp and /var); use the physical parent.
+if PARENT=$(CDPATH= cd -P -- "$(dirname -- "$PREFIX")" 2>/dev/null && pwd); then
+  PREFIX="$PARENT/$(basename -- "$PREFIX")"
+fi
 # Explicit global activation adds links only; preserve foreign destinations.
 BIN="$HOME/.local/bin/coordinate-implementation"
 STATUS_BIN="$HOME/.local/bin/coherence-status"
@@ -30,7 +34,16 @@ if [ "$#" -eq 4 ]; then
   check_link "$STATUS_BIN" "$PREFIX/bin/coherence-status"
   check_link "$EXTENSION" "$ROOT/runtime/pi-extensions/coordinate-implementation-bridge.js"
 fi
-python3 -m venv "$PREFIX"
+# requirements.lock pins Python 3.12 wheels; other versions fail its hash check.
+if [ -z "${PYTHON:-}" ]; then
+  if command -v python3.12 >/dev/null 2>&1; then PYTHON=python3.12; else PYTHON=python3; fi
+fi
+if ! "$PYTHON" -c 'import sys; sys.exit(sys.version_info[:2] != (3, 12))' >/dev/null 2>&1; then
+  echo "Python 3.12 required: requirements.lock pins Python 3.12 wheels; '$PYTHON' is not Python 3.12." >&2
+  echo 'Install Python 3.12, or set PYTHON=/path/to/python3.12; no changes made.' >&2
+  exit 2
+fi
+"$PYTHON" -m venv "$PREFIX"
 "$PREFIX/bin/python" -m pip install --require-hashes -r "$ROOT/runtime/requirements.lock"
 "$PREFIX/bin/python" -m pip install 'setuptools==82.0.1' 'wheel==0.46.3' 'packaging==26.3'
 "$PREFIX/bin/python" -m pip install --no-deps --no-build-isolation "$ROOT/runtime"
