@@ -9,7 +9,7 @@
       "effort": "medium"
     },
     "standard-plan": {
-      "model": "openai-codex/gpt-6-astra",
+      "model": "claude-bridge/claude-fable-5-2",
       "effort": "medium"
     },
     "standard-review": {
