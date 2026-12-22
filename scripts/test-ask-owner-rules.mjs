@@ -28,11 +28,8 @@ const event = {toolName: 'ask_user', input: {question: 'Q?', allowFreeform: fals
 assert.equal(handlers.tool_call(event), undefined);
 assert.equal(event.input.allowFreeform, true);
 assert.equal(event.input.displayMode, 'inline');
-// A call with context is stopped and the text is returned; empty context passes.
-const withContext = handlers.tool_call({toolName: 'ask_user', input: {question: 'Q?', context: 'Long **explanation**'}});
-assert.equal(withContext.block, true);
-assert.match(withContext.reason, /Markdown message[\s\S]*Long \*\*explanation\*\*$/);
-assert.equal(handlers.tool_call({toolName: 'ask_user', input: {question: 'Q?', context: '  '}}), undefined);
+// Session unreadable: a call with context also passes.
+assert.equal(handlers.tool_call({toolName: 'ask_user', input: {question: 'Q?', context: 'C'}}), undefined);
 // The assistant message that carries the call must have visible text; thinking does not count.
 const msg = (content) => ({type: 'message', message: {role: 'assistant', content}});
 const call = (id) => ({type: 'toolCall', id, name: 'ask_user', arguments: {}});
@@ -49,8 +46,14 @@ for (const content of [
 ]) {
   const {ev, result} = ask([earlierText, msg(content)]);
   assert.equal(result.block, true);
-  assert.match(result.reason, /not shown to the owner.*Thinking is not visible.*normal reply text.*ask_user again/s);
+  assert.match(result.reason, /not shown to the owner.*Thinking is not visible.*ask_user again.*`context`/s);
   assert.equal(ev.input.allowFreeform, false);
+  // Same message with the explanation in context (empty context does not count): allowed.
+  assert.equal(ask([earlierText, msg(content)], {input: {question: 'Q?', context: '  '}}).result.block, true);
+  const withCtx = ask([earlierText, msg(content)], {input: {question: 'Q?', context: 'Explanation', allowFreeform: false}});
+  assert.equal(withCtx.result, undefined);
+  assert.equal(withCtx.ev.input.allowFreeform, true);
+  assert.equal(withCtx.ev.input.context, 'Explanation');
 }
 const visible = ask([msg([{type: 'thinking', thinking: 'x'}, {type: 'text', text: 'Explanation'}, call('c1')])]);
 assert.equal(visible.result, undefined);
@@ -67,8 +70,10 @@ for (const ctx of [undefined, {}, {sessionManager: {}}, {sessionManager: {getBra
   assert.equal(handlers.tool_call({toolName: 'ask_user', toolCallId: 'c1', input: {question: 'Q?'}}, ctx), undefined);
 }
 assert.equal(ask([msg([call('other')])]).result, undefined);
-// The context check still applies when the message has text.
-assert.match(ask([msg([{type: 'text', text: 'E'}, call('c1')])], {input: {question: 'Q?', context: 'C'}}).result.reason, /Markdown message/);
+// Visible text and context: stopped, and the text is returned for the formatted reply.
+const both = ask([msg([{type: 'text', text: 'E'}, call('c1')])], {input: {question: 'Q?', context: 'Long **explanation**'}}).result;
+assert.equal(both.block, true);
+assert.match(both.reason, /without formatting[\s\S]*formatted reply text[\s\S]*Long \*\*explanation\*\*$/);
 
 const bash = {toolName: 'bash', input: {command: 'ls'}};
 handlers.tool_call(bash);

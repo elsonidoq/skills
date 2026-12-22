@@ -3,13 +3,15 @@
 //   - Every run with ask_user: the full rules go into the system prompt as the
 //     <ask_owner_rules> section (cached, kept after compaction), and one pointer line
 //     replaces the package's ask_user guidelines. Sessions without ask_user get nothing.
-//   - An ask_user call with `context` is stopped: the question screen shows that text
-//     without formatting, so the agent must post it as a Markdown message first.
-//   - An ask_user call whose assistant message has no visible text is stopped: some
-//     providers return the planned explanation as thinking, which the owner does not see.
-//     Calls made by another tool (parentToolCallId) are checked against the assistant
-//     message that carries the outermost model call. If the session cannot be read, the
-//     call is allowed.
+//   - The owner must see an explanation. Some providers return the planned reply text
+//     as thinking, which the owner does not see, so the extension reads the assistant
+//     message that carries the call (for a call made by another tool, the message with
+//     the outermost model call):
+//       - visible text and `context`: stopped. The question screen shows `context`
+//         without formatting, so the agent puts it in the formatted message instead.
+//       - no visible text and no `context`: stopped. The owner sees no explanation.
+//       - no visible text with `context`: allowed. The question screen shows it.
+//     If the session cannot be read, the call is allowed.
 //   - Every other ask_user call: free-form answers on, inline display.
 //   - Dismissal: the result tells the agent not to assume an answer.
 import fs from 'node:fs';
@@ -62,21 +64,22 @@ export default function askOwnerRules(pi, {rulesPath = defaultRulesPath()} = {})
   pi.on('tool_call', (event, ctx) => {
     if (event.toolName !== TOOL) return;
     const context = typeof event.input.context === 'string' ? event.input.context.trim() : '';
-    if (context) {
+    const message = carrierMessage(event, ctx);
+    const visible = message ? hasVisibleText(message) : undefined;
+    if (context && visible) {
       return {
         block: true,
         reason: 'This question was not shown to the owner. The question screen shows `context` without ' +
-          'formatting. Write this explanation as a formatted Markdown message, then call ask_user again ' +
+          'formatting. Put this explanation in your formatted reply text, then call ask_user again ' +
           'without `context`:\n\n' + context,
       };
     }
-    const message = carrierMessage(event, ctx);
-    if (message && !hasVisibleText(message)) {
+    if (!context && visible === false) {
       return {
         block: true,
         reason: 'This question was not shown to the owner, and the owner did not see any explanation: your ' +
-          'message has no visible text. Thinking is not visible to the owner. Write the explanation as normal ' +
-          'reply text, then call ask_user again in the same message.',
+          'message has no visible text. Thinking is not visible to the owner. Call ask_user again with the ' +
+          'explanation in `context` (plain text; the question screen shows it above the question).',
       };
     }
     event.input.allowFreeform = true;

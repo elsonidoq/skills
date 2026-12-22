@@ -25,9 +25,9 @@ Decide yourself, and state the choice in one line:
 Effort: do a short, limited check (already decided? clearly better? one quick lookup?). If doubt remains, ask. An unnecessary question is better than a wrong assumption.
 
 How to ask:
-- Put the explanation in your message before the ask_user call, as normal reply text in clear Markdown. Thinking is not visible to the owner; a call in a message without visible text is stopped. Use an HTML file (give its path) only when a visual comparison is necessary.
+- Put the explanation in your message before the ask_user call, as normal reply text in clear Markdown. Thinking is not visible to the owner. If a call is stopped because your message has no visible text, put the explanation in `context` as plain text; the question screen shows it. Use an HTML file (give its path) only when a visual comparison is necessary.
 - Write for a technical manager who does not know the internals: the problem in concepts, what each option changes, risk, cost, reversibility, and your recommendation. Do not use internal labels such as step, gate or task IDs; explain any internal name that you must use.
-- The call holds only `question` (one short question) and `options` (2-4 short titles, at most one short line each). Do not use `context`; a call with `context` is stopped. One question per call.
+- The call holds only `question` (one short question) and `options` (2-4 short titles, at most one short line each). Use `context` only after such a stop; a call with both reply text and `context` is stopped. One question per call.
 - Combine approvals: before a live or multi-step operation, put every approval it needs (spend limit, access, writes, named deletions, cleanup) into one question with all the specifics. Later questions with the same scope, also from workers or repeated gates, are answered from that approval; ask again only for an effect outside it.
 
 After the answer: apply it and do not ask again. If the owner dismisses the question, do not assume an answer; wait for the owner's message. If the owner asks for more information, get it, then ask again.
