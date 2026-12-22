@@ -51,4 +51,10 @@ substitute or store secrets, completed-work inventories or fabricated knowledge.
 - **Action:** Use the persistent user-agent files installed in `~/.agents/` by `scripts/install.sh`, then verify each role with `subagent get` in a fresh session. Do not restore the former session-start registration setup by copying extensions into project or global `.pi/extensions/`. Follow [Coherence role activation](../README.md#coherence-role-activation) for compatibility and conflict handling.
 - **Provenance:** Explicit owner report and retention request in this conversation: “it was finally fixed by installing them in ~/.agents. Save that information”. Installation links and the canonical setup documentation were verified; see commit `9a76ff75a8ca7f2f5315db329bfffc0937353369`. This records the working resolution, not an established cause for every earlier failure.
 
-No technical project gotchas recorded yet.
+## Technical gotchas
+
+### Extension messages in Paseo are collapsed plain-text rows
+
+- **Trigger:** Designing an extension that shows text to the owner through `pi.sendMessage` (custom messages) in a Paseo-hosted session.
+- **Consequence:** Paseo does not render it as chat text: it shows a collapsed tool row named after `customType`, in plain text, which the owner must expand. Pi also delivers it only after the current tool calls finish. For ask_user explanations, use reply text or the `ask_user` `context` field instead (see [ask-owner-rules](../runtime/pi-extensions/ask-owner-rules.js)).
+- **Evidence:** `@getpaseo/server` 0.12.0, `dist/server/server/agent/providers/custom-message.js` (`mapCustomMessageToToolCall`) and `providers/pi/agent.js` `handleMessageEnd`; read during the 2026-12-22 ask-owner-rules session (commit `e3984e6`).
