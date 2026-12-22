@@ -20,7 +20,7 @@
 const originalRevision = args.originalRevision || "aad2c8a32421580ee70e28197c2b12b3e93314c0";
 const candidateRevision = args.candidateRevision;
 const projectRoot = args.projectRoot;
-const model = "openai-codex/gpt-6-astra:medium";
+const model = "claude-bridge/claude-fable-5-2:medium";
 
 // Exact revisions prevent moving HEAD from changing what different agents read.
 if (!projectRoot || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(originalRevision) ||

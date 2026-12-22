@@ -168,8 +168,8 @@ rules above for reusable skills and commands.
   Product bindings remain selected-config driven; the planning model is not an implementation assignment.
   Every workflow launch in this repository, including continuations and corrective runs, uses
   `.pi/workflow-executor.json`, which is authoritative for the current owner selection:
-  direct `claude-bridge/claude-sonnet-5-5` workers at medium effort, with
-  `claude-bridge/claude-opus-5-5` at medium effort for the explicit implementation fallback
+  direct `claude-bridge/claude-sonnet-5-6` workers at medium effort, with
+  `claude-bridge/claude-opus-5-6` at medium effort for the explicit implementation fallback
   and every fresh reviewer session.
   The coordinator may select inspected, cause-specific recovery or escalation without renewed
   operational permission. Prefer useful retained context; an incomplete return alone does not
