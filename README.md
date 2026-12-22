@@ -62,7 +62,12 @@ not to assume an answer. The installer filters the `pi-ask-user` package skill, 
 wider "always ask" guidance conflicts with these rules; the `ask_user` tool stays loaded.
 The package's tool description still suggests the `context` field, which the question
 screen shows without formatting; the extension stops such calls and returns the text, so the
-agent posts it as a Markdown message and asks again.
+agent posts it as a Markdown message and asks again. The extension also stops an `ask_user`
+call when the assistant message that carries it has no visible text (some providers return
+the planned explanation as thinking, which the owner does not see), and tells the agent to
+write the explanation as reply text and ask again. A call that another tool makes is checked
+against the message with the outermost model call. If the session cannot be read, the call
+is allowed.
 Check: `node scripts/test-ask-owner-rules.mjs`.
 
 ### Coherence role activation

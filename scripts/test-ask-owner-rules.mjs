@@ -33,6 +33,43 @@ const withContext = handlers.tool_call({toolName: 'ask_user', input: {question: 
 assert.equal(withContext.block, true);
 assert.match(withContext.reason, /Markdown message[\s\S]*Long \*\*explanation\*\*$/);
 assert.equal(handlers.tool_call({toolName: 'ask_user', input: {question: 'Q?', context: '  '}}), undefined);
+// The assistant message that carries the call must have visible text; thinking does not count.
+const msg = (content) => ({type: 'message', message: {role: 'assistant', content}});
+const call = (id) => ({type: 'toolCall', id, name: 'ask_user', arguments: {}});
+const ctxOf = (branch) => ({sessionManager: {getBranch: () => branch}});
+const ask = (branch, extra = {}) => {
+  const ev = {toolName: 'ask_user', toolCallId: 'c1', input: {question: 'Q?', allowFreeform: false}, ...extra};
+  return {ev, result: handlers.tool_call(ev, ctxOf(branch))};
+};
+const earlierText = msg([{type: 'text', text: 'Earlier explanation'}, {type: 'toolCall', id: 'c0', name: 'bash'}]);
+for (const content of [
+  [call('c1')],
+  [{type: 'text', text: ' \n '}, call('c1')],
+  [{type: 'thinking', thinking: 'Explanation'}, {type: 'thinking', thinking: 'More'}, call('c1')],
+]) {
+  const {ev, result} = ask([earlierText, msg(content)]);
+  assert.equal(result.block, true);
+  assert.match(result.reason, /not shown to the owner.*Thinking is not visible.*normal reply text.*ask_user again/s);
+  assert.equal(ev.input.allowFreeform, false);
+}
+const visible = ask([msg([{type: 'thinking', thinking: 'x'}, {type: 'text', text: 'Explanation'}, call('c1')])]);
+assert.equal(visible.result, undefined);
+assert.equal(visible.ev.input.allowFreeform, true);
+assert.equal(visible.ev.input.displayMode, 'inline');
+// Later sibling tool results do not hide the carrying message.
+assert.equal(ask([msg([{type: 'text', text: 'E'}, call('c1')]), {type: 'message', message: {role: 'toolResult', toolCallId: 'c2'}}]).result, undefined);
+// A call made by another tool is checked against the message with the outermost model call.
+assert.equal(ask([msg([call('p1')])], {toolCallId: 'p1/1/2', parentToolCallId: 'p1/1'}).result.block, true);
+assert.equal(ask([msg([{type: 'text', text: 'E'}, call('p1')])], {toolCallId: 'p1/1', parentToolCallId: 'p1'}).result, undefined);
+// Session data unavailable or unexpected: allow, never throw.
+for (const ctx of [undefined, {}, {sessionManager: {}}, {sessionManager: {getBranch: () => { throw new Error('x'); }}},
+  {sessionManager: {getBranch: () => [null, {type: 'message'}, msg('bad')]}}]) {
+  assert.equal(handlers.tool_call({toolName: 'ask_user', toolCallId: 'c1', input: {question: 'Q?'}}, ctx), undefined);
+}
+assert.equal(ask([msg([call('other')])]).result, undefined);
+// The context check still applies when the message has text.
+assert.match(ask([msg([{type: 'text', text: 'E'}, call('c1')])], {input: {question: 'Q?', context: 'C'}}).result.reason, /Markdown message/);
+
 const bash = {toolName: 'bash', input: {command: 'ls'}};
 handlers.tool_call(bash);
 assert.deepEqual(bash.input, {command: 'ls'});
